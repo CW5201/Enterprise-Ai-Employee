@@ -33,6 +33,13 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
+from src.api.redaction import (
+    EVIDENCE_PREVIEW_CHARS,
+    RAW_CONTENT_KEYS,
+    sanitize_evidence,
+    strip_raw_content,
+    to_plain,
+)
 from src.api.routes.chat import ChatRequest
 from src.api.routes.reports import record_run_report, should_record_report
 from src.api.routes.tasks import record_task, task_status_for_run
@@ -95,107 +102,15 @@ def _ts() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + f".{int((time.time() % 1) * 1000):03d}Z"
 
 
-def _to_plain(value: Any) -> Any:
-    """Normalise a state value for the wire: models -> dicts, lists -> lists.
-
-    Nodes write Pydantic models into the state channels (``EvidenceItem``,
-    ``ToolCallRecord``, ``SQLResultPayload`` …).  ``stream_mode="updates"``
-    hands them back untouched, so converting here is what keeps the browser
-    payload structured instead of a stringified repr.
-    """
-    if isinstance(value, list):
-        return [_to_plain(v) for v in value]
-    if isinstance(value, dict):
-        return {k: _to_plain(v) for k, v in value.items()}
-    dump = getattr(value, "model_dump", None)
-    if callable(dump):
-        return dump()
-    return value
-
-
-def _sanitize_evidence(ev: Any) -> dict[str, Any]:
-    """Strip raw row data / chunk text from an evidence record.
-
-    The guard node only sanitises ``answer_sources``; the raw ``evidence``
-    records in state still carry full row data and chunk text (PII).  The SSE
-    stream exposes only user-safe fields.
-
-    The one-shot endpoint returns full ``payload`` / ``content`` and the
-    evidence panel reads them (``ev.payload.columns``, ``ev.content``), so
-    dropping both outright made the streamed evidence details permanently
-    blank.  Replace them with a *safe* projection instead: column names and
-    row counts for SQL (never the rows), and a short preview for RAG.
-    """
-    data = _to_plain(ev)
-    if not isinstance(data, dict):
-        return {"source_type": "unknown", "source_ref": str(data)}
-    out = {k: v for k, v in data.items() if k not in ("payload", "content")}
-
-    source_type = str(out.get("source_type") or "")
-    raw_payload = data.get("payload")
-    raw_payload = raw_payload if isinstance(raw_payload, dict) else {}
-
-    safe_payload: dict[str, Any] = {}
-    if source_type in ("duckdb", "sql"):
-        # Column names and counts are metadata; ``rows`` is the raw business
-        # data that must never cross this endpoint.
-        cols = raw_payload.get("columns") or data.get("columns")
-        if cols:
-            safe_payload["columns"] = [str(c) for c in cols]
-        if raw_payload.get("sql"):
-            safe_payload["sql"] = raw_payload["sql"]
-        if raw_payload.get("truncated") is not None:
-            safe_payload["truncated"] = raw_payload["truncated"]
-    elif source_type in ("milvus", "rag"):
-        chunk = data.get("content") or raw_payload.get("content") or ""
-        if chunk:
-            # The panel renders a 120-char preview; send a little more so the
-            # tooltip is useful but the full document stays server-side.
-            safe_payload["preview"] = str(chunk)[:_EVIDENCE_PREVIEW_CHARS]
-    else:
-        # kg / analysis and anything unknown: keep only scalars.
-        safe_payload = {k: v for k, v in raw_payload.items()
-                        if isinstance(v, (str, int, float, bool, type(None)))}
-
-    out["payload"] = safe_payload
-    out["row_count"] = data.get("row_count") if data.get("row_count") is not None \
-        else raw_payload.get("row_count")
-    if source_type in ("milvus", "rag") and "preview" in safe_payload:
-        # evDetail() falls back to ev.content when payload is empty.
-        out["content"] = safe_payload["preview"]
-    return out
-
-
-# Keys that carry raw business rows or document text.  They are dropped from
-# everything the stream sends: identifiers, counts and scores are enough for
-# the trace / evidence panel, and the disclosure rule for this endpoint is
-# "user-safe projection only" (see the module docstring and ADR-013).
-_RAW_CONTENT_KEYS: frozenset[str] = frozenset({
-    "content", "payload", "rows", "results", "evidence", "error_details",
-})
-
-# How much of a RAG chunk the evidence panel is allowed to show.  The panel
-# slices 120 chars for its list row; this is the richer preview for the
-# detail view, still far short of a full document.
-_EVIDENCE_PREVIEW_CHARS = 280
-
-
-def _strip_raw_content(value: Any) -> Any:
-    """Recursively drop raw rows / chunk text from a value headed for the wire.
-
-    Applied to ``sql_result`` (drops ``rows``), ``tool_results`` (drops the
-    per-tool ``data.rows`` / full RAG ``results``) and the Phase 4
-    ``evidence_v4`` records (drops ``content``).
-    """
-    if isinstance(value, list):
-        return [_strip_raw_content(v) for v in value]
-    if isinstance(value, dict):
-        return {
-            k: _strip_raw_content(v)
-            for k, v in value.items()
-            if k not in _RAW_CONTENT_KEYS
-        }
-    return value
+# The projection itself lives in ``src/api/redaction.py`` so the one-shot
+# endpoint applies byte-for-byte the same disclosure policy.  The private
+# aliases keep this module's existing call sites (and any test importing them)
+# working unchanged.
+_to_plain = to_plain
+_sanitize_evidence = sanitize_evidence
+_strip_raw_content = strip_raw_content
+_EVIDENCE_PREVIEW_CHARS = EVIDENCE_PREVIEW_CHARS
+_RAW_CONTENT_KEYS = RAW_CONTENT_KEYS
 
 
 def _fold_delta(state: dict[str, Any], delta: dict[str, Any]) -> None:

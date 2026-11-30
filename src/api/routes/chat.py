@@ -18,6 +18,11 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from src.api.redaction import (
+    sanitize_evidence_list,
+    strip_raw_content,
+    to_plain,
+)
 from src.api.routes.reports import record_run_report, should_record_report
 from src.api.routes.tasks import record_task, task_status_for_run
 from src.core.state import AgentState
@@ -75,23 +80,33 @@ def chat(request: Request, body: ChatRequest) -> dict[str, Any]:
         # collection names, claim text) never reaches the browser.
         raise HTTPException(status_code=502, detail="任务执行失败，请稍后重试或联系管理员") from exc
 
+    # Project evidence/tool output through the same whitelist the SSE route
+    # uses (src/api/redaction.py).  Raw SQL rows and full RAG chunk text must
+    # not leak just because the caller chose the blocking endpoint; the
+    # fields the workbench reads (columns, row_count, content preview,
+    # source_ref, score) are preserved.
+    evidence = sanitize_evidence_list(final.get("evidence"))
+    tool_calls = strip_raw_content(to_plain(final.get("tool_calls") or []))
+
     payload: dict[str, Any] = {
         "request_id": final.get("request_id", ""),
         "answer": final.get("answer", ""),
         "intent": final.get("intent", ""),
         "route": final.get("route", ""),
         "sql": final.get("sql", ""),
-        "evidence": [ev.model_dump() for ev in (final.get("evidence") or [])],
-        "tool_calls": [tc.model_dump() for tc in (final.get("tool_calls") or [])],
+        "evidence": evidence,
+        "tool_calls": tool_calls,
         "status": final.get("status", ""),
         "latency": final.get("latency", {}),
         # Phase 4: user-safe citations + verification verdicts.  The guard
         # has already stripped internal credentials / stack traces; only
         # doc titles, chunk refs, table names and KG templates are exposed.
-        "sources": final.get("answer_sources") or [],
-        "verification": final.get("verification_results") or [],
-        "verification_summary": final.get("verification_summary") or {},
-        "guard": final.get("guard_decision") or {},
+        # A final recursive strip guards against future nodes attaching raw
+        # payloads to these structures.
+        "sources": strip_raw_content(to_plain(final.get("answer_sources") or [])),
+        "verification": strip_raw_content(to_plain(final.get("verification_results") or [])),
+        "verification_summary": strip_raw_content(to_plain(final.get("verification_summary") or {})),
+        "guard": strip_raw_content(to_plain(final.get("guard_decision") or {})),
     }
 
     # Phase 6.7: the same run is also assembled into a downloadable report.
