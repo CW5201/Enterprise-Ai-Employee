@@ -42,6 +42,22 @@ from src.core.state import APPEND_CHANNELS
 router = APIRouter(tags=["chat-stream"])
 logger = logging.getLogger("eae.api.chat_stream")
 
+# LangGraph 0.3.x rejects a node whose name equals an AgentState channel key,
+# so builder.py registered the graph nodes under collision-free internal names
+# (``intent_understanding``, ``supervisor_route``, ``sql_execution`` …).  The
+# SSE contract, however, is the legacy step name (``intent``, ``route`` …):
+# the frontend trace and existing tests are keyed on it.  ``_LEGACY_STEP_NAMES``
+# performs that translation at the wire boundary.  Both the new and the old
+# names are accepted here because unit tests drive the route with a fake graph
+# that still emits the legacy node names.
+_LEGACY_STEP_NAMES: dict[str, str] = {
+    "intent_understanding": "intent",
+    "supervisor_route": "route",
+    "sql_execution": "sql",
+    "rag_retrieval": "rag",
+    "answer_generation": "answer",
+}
+
 # Map LangGraph node names to frontend event types.  Tool nodes emit a
 # tool_started event (plan) followed by tool_completed (results), so the
 # trace can show a pending -> running -> success transition per tool.
@@ -49,17 +65,29 @@ logger = logging.getLogger("eae.api.chat_stream")
 # "task_started" frame on request receipt, and mapping the node too would
 # send a duplicate "task_started" for the same step.
 _NODE_EVENT_MAP: dict[str, str] = {
+    # internal (builder.py) names
+    "supervisor_route": "routing",
+    "sql_execution": "tool",
+    "rag_retrieval": "tool",
+    "answer_generation": "answer",
+    # legacy names (kept for the fake graph used by tests)
     "route": "routing",
     "sql": "tool",
     "rag": "tool",
     "execute": "tool",
     "clarify": "answer",
     "answer": "answer",
+    # Phase 4 names are unchanged
     "claim_extraction": "verification",
     "evidence_collection": "verification",
     "verification": "verification",
     "answer_guard": "guard",
 }
+
+
+def _legacy_step(node_name: str) -> str:
+    """Translate an internal graph node name to the public SSE step name."""
+    return _LEGACY_STEP_NAMES.get(node_name, node_name)
 
 
 def _ts() -> str:
@@ -193,6 +221,9 @@ def _safe_payload(node_name: str, delta: dict[str, Any]) -> dict[str, Any]:
     claim_extraction node writes "claims", evidence_collection writes
     "evidence_v4".
     """
+    # Normalise internal node names (``intent_understanding`` …) to the
+    # legacy names the branches below are keyed on.  Legacy names are a no-op.
+    node_name = _legacy_step(node_name)
     p: dict[str, Any] = {}
     if node_name == "intent":
         p["intent"] = delta.get("intent", "")
@@ -282,6 +313,10 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                         # fold this node's delta into the running final state
                         # (append channels merged, not overwritten)
                         _fold_delta(final_state, delta)
+                        # Internal node names are an implementation detail of
+                        # LangGraph 0.3.x; the wire always uses the legacy step
+                        # name so the frontend trace / SSE contract is stable.
+                        step_name = _legacy_step(node_name)
                         event_type = _NODE_EVENT_MAP.get(node_name, "step")
                         # Tool nodes: emit a started event before the results
                         # event so the frontend trace shows pending->running.
@@ -289,14 +324,14 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                             yield _sse_event({
                                 "type": "tool_started",
                                 "timestamp": _ts(),
-                                "step": node_name,
+                                "step": step_name,
                                 "status": "running",
-                                "payload": {"tool": _safe_payload(node_name, delta).get("tool", node_name)},
+                                "payload": {"tool": _safe_payload(node_name, delta).get("tool", step_name)},
                             })
                         yield _sse_event({
                             "type": "tool_completed" if event_type == "tool" else event_type,
                             "timestamp": _ts(),
-                            "step": node_name,
+                            "step": step_name,
                             "status": "ok",
                             "payload": _safe_payload(node_name, delta),
                         })

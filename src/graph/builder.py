@@ -44,6 +44,21 @@ from src.nodes.task_router import TaskRouterNode
 from src.nodes.verification import VerificationNode
 from src.tools.rag_tool import RAGTool
 
+# --- Internal node names ----------------------------------------------------
+# LangGraph 0.3.x rejects a node whose name equals a state channel key
+# (``AgentState`` has ``intent`` / ``route`` / ``sql`` / ``answer``).  The
+# public contract is the *SSE step name*, not the internal graph node name, so
+# the graph uses names that cannot collide and ``chat_stream.py`` maps them
+# back to the legacy step names before emitting events.  Do not rename these
+# back without checking LangGraph's add_node() validation.
+NODE_INTENT = "intent_understanding"
+NODE_ROUTE = "supervisor_route"
+NODE_SQL = "sql_execution"
+NODE_RAG = "rag_retrieval"
+NODE_ANSWER = "answer_generation"
+NODE_CLARIFY = "clarify"
+NODE_EXECUTE = "execute"
+
 
 def build_graph(
     backend: str | None = None,
@@ -81,11 +96,11 @@ def build_graph(
     graph: StateGraph = StateGraph(AgentState)
 
     # -- nodes ----------------------------------------------------------------
-    graph.add_node("intent", lambda s: cast(AgentState, dict(intent_node.run(s))))
-    graph.add_node("answer", lambda s: cast(AgentState, dict(answer_node.run(s))))
-    graph.add_node("clarify", lambda s: cast(AgentState, dict(clarify_node.run(s))))
-    graph.add_edge(START, "intent")
-    graph.add_edge("clarify", END)
+    graph.add_node(NODE_INTENT, lambda s: cast(AgentState, dict(intent_node.run(s))))
+    graph.add_node(NODE_ANSWER, lambda s: cast(AgentState, dict(answer_node.run(s))))
+    graph.add_node(NODE_CLARIFY, lambda s: cast(AgentState, dict(clarify_node.run(s))))
+    graph.add_edge(START, NODE_INTENT)
+    graph.add_edge(NODE_CLARIFY, END)
 
     # Phase 4 tail (shared by both base wirings)
     if phase4:
@@ -103,7 +118,7 @@ def build_graph(
         graph.add_node("evidence_collection", lambda s: cast(AgentState, dict(evidence_node.run(s))))
         graph.add_node("verification", lambda s: cast(AgentState, dict(verification_node.run(s))))
         graph.add_node("answer_guard", lambda s: cast(AgentState, dict(guard_node.run(s))))
-        graph.add_edge("answer", "claim_extraction")
+        graph.add_edge(NODE_ANSWER, "claim_extraction")
         graph.add_edge("claim_extraction", "evidence_collection")
         graph.add_edge("evidence_collection", "verification")
         graph.add_edge("verification", "answer_guard")
@@ -111,26 +126,26 @@ def build_graph(
 
     if not phase3:
         router_node = SupervisorRouterNode()
-        graph.add_node("route", lambda s: cast(AgentState, dict(router_node.run(s))))
-        graph.add_node("sql", lambda s: cast(AgentState, dict(sql_node.run(s))))
-        graph.add_node("rag", lambda s: cast(AgentState, dict(rag_node.run(s))))
-        graph.add_edge("intent", "route")
+        graph.add_node(NODE_ROUTE, lambda s: cast(AgentState, dict(router_node.run(s))))
+        graph.add_node(NODE_SQL, lambda s: cast(AgentState, dict(sql_node.run(s))))
+        graph.add_node(NODE_RAG, lambda s: cast(AgentState, dict(rag_node.run(s))))
+        graph.add_edge(NODE_INTENT, NODE_ROUTE)
 
         def _after_route(state: AgentState) -> str:
             route = str(state.get("route", "clarification"))
             if route == "rag":
-                return "rag"
+                return NODE_RAG
             if route in ("sql", "sql_rag"):
-                return "sql"
-            return "clarify"
+                return NODE_SQL
+            return NODE_CLARIFY
 
         def _after_sql(state: AgentState) -> str:
             # sql_rag (complex_analysis) runs SQL THEN RAG; pure SQL stops.
-            return "rag" if str(state.get("route", "")) == "sql_rag" else "answer"
+            return NODE_RAG if str(state.get("route", "")) == "sql_rag" else NODE_ANSWER
 
-        graph.add_conditional_edges("route", _after_route, ["sql", "rag", "clarify"])
-        graph.add_conditional_edges("sql", _after_sql, ["rag", "answer"])
-        graph.add_edge("rag", "answer")
+        graph.add_conditional_edges(NODE_ROUTE, _after_route, [NODE_SQL, NODE_RAG, NODE_CLARIFY])
+        graph.add_conditional_edges(NODE_SQL, _after_sql, [NODE_RAG, NODE_ANSWER])
+        graph.add_edge(NODE_RAG, NODE_ANSWER)
         return graph.compile()
 
     # -- Phase 3: dynamic router + multi-tool orchestrator -------------------
@@ -138,18 +153,18 @@ def build_graph(
     executor_node = executor_node or MultiToolExecutionNode(
         sql_node=sql_node, rag_tool=rag_tool, llm=llm,
     )
-    graph.add_node("route", lambda s: cast(AgentState, dict(router_node.run(s))))
-    graph.add_node("execute", lambda s: cast(AgentState, dict(executor_node.run(s))))
-    graph.add_edge("intent", "route")
+    graph.add_node(NODE_ROUTE, lambda s: cast(AgentState, dict(router_node.run(s))))
+    graph.add_node(NODE_EXECUTE, lambda s: cast(AgentState, dict(executor_node.run(s))))
+    graph.add_edge(NODE_INTENT, NODE_ROUTE)
 
     def _after_route(state: AgentState) -> str:
         route = str(state.get("route", "clarification"))
         if route == "clarification":
-            return "clarify"
-        return "execute"
+            return NODE_CLARIFY
+        return NODE_EXECUTE
 
-    graph.add_conditional_edges("route", _after_route, ["execute", "clarify"])
-    graph.add_edge("execute", "answer")
+    graph.add_conditional_edges(NODE_ROUTE, _after_route, [NODE_EXECUTE, NODE_CLARIFY])
+    graph.add_edge(NODE_EXECUTE, NODE_ANSWER)
     return graph.compile()
 
 
