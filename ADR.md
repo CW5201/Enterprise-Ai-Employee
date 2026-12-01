@@ -500,7 +500,7 @@ Phase 4 引入的关键设计决策与边界。
 ### Context
 
 Phase 5 交付项目**最终核心实验**：统一 Enterprise Task Benchmark
-（`data/eval/enterprise_tasks.jsonl`，487 条）与端到端评测框架
+（`data/eval/enterprise_tasks.jsonl`，480 条）与端到端评测框架
 （`src/evaluation/enterprise_metrics.py` /
 `src/evaluation/enterprise_systems.py` /
 `scripts/run_enterprise_eval.py` / `scripts/run_enterprise_ablation.py` /
@@ -551,7 +551,7 @@ Phase 5 交付项目**最终核心实验**：统一 Enterprise Task Benchmark
 
 正面：
 
-- 487 条统一 Benchmark + 10 系统矩阵 + 40 条失败案例，构成完整可复现的
+- 480 条统一 Benchmark + 10 系统矩阵 + 40 条失败案例，构成完整可复现的
   最终实验；所有数字可追溯到逐条结果；
 - offline / online 明确区分，避免了"用离线 harness 冒充在线性能"；
 - 消融与负结果如实记录，结论边界清晰。
@@ -561,7 +561,7 @@ Phase 5 交付项目**最终核心实验**：统一 Enterprise Task Benchmark
 - offline harness 下 RAG 用 fake dense、KG 无 Neo4j、LLM 用离线 backend，
   w/o KG / w/o Hybrid / w/o Reranker / w/o Verification 的贡献**无法分离**，
   RQ2 的 leakage 指标无数值——需 online end-to-end 运行补全；
-- 487 条中 structured_lookup 偏多（276 条）且其 KG 子集 offline 全 0，
+- 480 条中 structured_lookup 偏多（276 条）且其 KG 子集 offline 全 0，
   拉低该 task_type 均值；
 - 合成业务数据的数值结论不得当作真实经营指标外推。
 

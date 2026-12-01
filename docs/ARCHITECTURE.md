@@ -14,7 +14,7 @@
 > （分层指标）+ `src/evaluation/enterprise_systems.py`（系统/消融矩阵）+
 > `scripts/run_enterprise_eval.py`（端到端 runner）+
 > `scripts/analyze_enterprise_failures.py`（分组 + 失败分析）；
-> 数据由 `data/eval/enterprise_tasks.jsonl`（487 条统一 Benchmark）驱动，
+> 数据由 `data/eval/enterprise_tasks.jsonl`（480 条统一 Benchmark）驱动，
 > 结果写入 `artifacts/phase5/`（gitignored）。
 
 ---
@@ -429,7 +429,7 @@ Phase 5 不新增 Agent 组件，只在既有链路（§18）上加一层评测�
 由以下模块构成（详见 §10 / §11 / §13 / §16，此处只列 Phase 5 新增）：
 
 ```
-data/eval/enterprise_tasks.jsonl  (487 条，GT 独立验证，provenance.verifier)
+data/eval/enterprise_tasks.jsonl  (480 条，GT 独立验证，provenance.verifier)
   ↓
 src/evaluation/enterprise_systems.py   (SystemConfig / SYSTEMS)
   ↓ 参数化 build_graph（phase3/phase4/enable_kg/retrieval_mode）

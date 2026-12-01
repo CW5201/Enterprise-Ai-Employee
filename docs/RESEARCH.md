@@ -194,7 +194,7 @@ Phase 2.3 在该研究问题下的阶段性证据（详见
    （Recall@5 0.9583 → 0.9470），负结果如实保留；
 4. 上述结论**仅限本实验数据集（190-chunk synthetic enterprise
    corpus / 56 queries / CPU 推理）**，不外推为 Reranker 在一般
-   企业知识库上的普遍结论；更大语料与 487 条正式 Benchmark
+   企业知识库上的普遍结论；更大语料与 480 条正式 Benchmark
    的验证已在 Phase 5 完成。
 
 ## 12. Phase 2.4 Research Evidence（Knowledge Graph 阶段性证据）
@@ -253,7 +253,7 @@ Phase 3 在该研究问题下的阶段性证据（详见
 **边界声明**：本阶段证明"系统能够根据任务特征动态选择不同知识源与
 工具"（限定 100 任务 / WWI 样例 + 项目 schema / 单模型 Qwen 代理），
 **不能**证明"多源融合已被证明有效"——多源融合的最终证据需
-Phase 4（Claim-Evidence Verification）与 Phase 5（487 任务正式
+Phase 4（Claim-Evidence Verification）与 Phase 5（480 任务正式
 Benchmark）。
 
 ---
@@ -285,7 +285,7 @@ Phase 4 在该研究问题下的阶段性证据（详见
    证明 RQ2 的关键在 evidence-aware 分层，而非把判定外包给 LLM；
 5. **边界声明**：本阶段为离线确定性 harness（claim 注入 + GT 域
    合成证据），**未**在线跑 BGE-M3 / live LLM / 真实 RAG-KG 链路；
-   在线表现与端到端 latency 属 Phase 5 正式 Benchmark（487 任务）
+   在线表现与端到端 latency 属 Phase 5 正式 Benchmark（480 任务）
    范畴，本报告不主张"Verification 消除了 hallucination"。
 
 ---
@@ -298,7 +298,7 @@ Phase 4 在该研究问题下的阶段性证据（详见
 - **RQ2 — 验证**（§14 的端到端兑现）；
 - **RQ3 — 多源协同**（§11 / §12 的综合兑现）。
 
-Phase 5 在统一 487 条企业任务 Benchmark 上的端到端证据
+Phase 5 在统一 480 条企业任务 Benchmark 上的端到端证据
 （详见
 [`phase5/EXPERIMENT_REPORT.md`](phase5/EXPERIMENT_REPORT.md)，
 离线确定性 harness，真实 DuckDB + 真实 27 文档 KB，未接入 live
@@ -328,7 +328,7 @@ Milvus / Neo4j / LLM 在线链路）：
 5. **Latency 与 LLM 调用**：A_full P95 = 412ms / LLM 3.0 次；
    无验证系统 P95 = 258ms；验证尾链开销约 +154ms。
 
-**结论限定**：本证据基于 487 条合成企业任务 + 离线确定性 harness；
+**结论限定**：本证据基于 480 条合成企业任务 + 离线确定性 harness；
 RQ1 / RQ3 结论受离线无 Neo4j / 无 live LLM 影响；RQ2 的 leakage
 数字需 online 运行补全。不主张"系统全面优于所有方法"，只在本
 数据集与配置下讨论。

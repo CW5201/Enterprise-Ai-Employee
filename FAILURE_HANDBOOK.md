@@ -231,7 +231,7 @@ _（Phase 2 起填充真实案例）_
   端到端 `DigitalEmployee(phase3=True, phase4=True)` →
   `route=clarification, status=clarified_out_of_scope`，
   答案为"该任务意图不明确或不属于…范围"。
-- **Detection**：`data/eval/enterprise_tasks.jsonl` 中 30/487 条、
+- **Detection**：`data/eval/enterprise_tasks.jsonl` 中 30/480 条、
   `data/eval/routing_eval.jsonl` 中 26/100 条命中登记表；查
   `classify_by_rules` 的返回值即可发现（无需跑全量）。
 - **Recovery**：登记表只保留**口径未定义**的问法（大客户 / 重要客户 /
@@ -239,7 +239,7 @@ _（Phase 2 起填充真实案例）_
   新增 `clarification → ambiguous_task(ambiguity=1.0)`，使快车道的澄清裁决
   在 phase3 链路上也被确定性地执行（不再依赖 LLM 车道"救回"）。
 - **Regression Test**：`tests/unit/test_intent_ambiguity.py`
-  （口径守卫 + 度量词必须留在数据车道 + **487 条 Benchmark 中不得有任何
+  （口径守卫 + 度量词必须留在数据车道 + **480 条 Benchmark 中不得有任何
   期望真实路由的任务被登记表拒绝**）、
   `tests/unit/test_task_router.py::test_rule_lane_clarification_is_decisive`。
 
@@ -335,7 +335,7 @@ _（Phase 1 起填充真实案例）_
 
 ---
 
-## 11. Phase 5 End-to-End Failure Taxonomy（真实运行，487 条全量）
+## 11. Phase 5 End-to-End Failure Taxonomy（真实运行，480 条全量）
 
 > 来源：`artifacts/phase5/enterprise_failure_report.md`（由
 > `scripts/analyze_enterprise_failures.py` 自动生成）。以下为四类

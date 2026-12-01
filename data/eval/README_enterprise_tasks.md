@@ -6,9 +6,15 @@
 
 > 与 `retrieval_eval.jsonl` / `kg_eval.jsonl` / `routing_eval.jsonl` /
 > `verification_eval.jsonl` 等**阶段性实验集不同**——那些是各 Phase 的局部
-> 实验集，本文件是正式 487 条的完整 Benchmark，不得用阶段性结果代替。
+> 实验集，本文件是正式 480 条的完整 Benchmark，不得用阶段性结果代替。
 
-## 规模与分布（当前 487 条，`python scripts/build_enterprise_tasks.py` 生成）
+## 规模与分布（当前 480 条，`python scripts/build_enterprise_tasks.py` 生成）
+
+> **Phase 0 校准（2026-11-30）**：实际文件为 **480 条唯一记录**
+> （`ent-0001` … `ent-0480`，无重复 id、无内容重复）。此前文档写的
+> **487 条是规划目标**，不是实际生成数（生成器按 live DuckDB 中的
+> 客户/供应商/商品池展开，最终数量由数据决定）。原始快照与哈希见
+> [`DATASET_VERSIONS.md`](./DATASET_VERSIONS.md)。
 
 - **by_task_type**：knowledge_lookup / structured_lookup / aggregation /
   relationship_query / statistical_analysis / trend_analysis / comparison /

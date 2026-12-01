@@ -51,7 +51,7 @@
 >   由 `scripts/build_retrieval_eval.py` 生成，**用于 190-chunk 语料上的
 >   Dense / BM25 / Hybrid / Hybrid+Reranker 四模式对比**；
 >
-> 两者均为**阶段性检索实验集**，**不是**最终 487 条 Evaluation Dataset
+> 两者均为**阶段性检索实验集**，**不是**最终 480 条 Evaluation Dataset
 > （后者已在 Phase 5 由 `data/eval/enterprise_tasks.jsonl` 构建，见第 11 节）。
 >
 > **合成数据红线**：
@@ -82,9 +82,9 @@
 
 **边界（重要）**：
 
-- 这两个文件都只是**阶段性检索实验集**，**不属于正式 487 条
+- 这两个文件都只是**阶段性检索实验集**，**不属于正式 480 条
   Evaluation Dataset**；
-- 正式 487 条 Evaluation Dataset 已在 **Phase 5** 由
+- 正式 480 条 Evaluation Dataset 已在 **Phase 5** 由
   `data/eval/enterprise_tasks.jsonl` 构建（见第 11 节）；
 - 不得把 10-query / 56-query 的召回指标当作最终系统性能对外引用；
 - **Ground Truth 生成红线**：`expected_chunk_ids` 必须来自对 chunk 语料的
@@ -96,7 +96,7 @@
 | 项 | Phase 2.4 |
 |---|---|
 | 文件 | `data/eval/kg_eval.jsonl` |
-| 任务数 | **58**（8 类 task_type：entity_lookup / one_hop / two_hop / multi_hop / aggregation / existence / cross_entity × easy/medium/hard） |
+| 任务数 | **63**（原始 58 条 + 后续追加 5 条；Phase 0 将 5 个重复 id `kg-rq-006`…`010` 重新编号为 `kg-rq-059`…`063`，内容未改。历史 `58 任务 / 0.2931` 指标对应原始 58 条子集，仍可追溯） |
 | 图谱 | Neo4j（4,723 节点 / 3,880 关系，`scripts/build_kg.py` 构建） |
 | 生成 | `scripts/build_kg_eval.py` |
 | 指标计算 | `scripts/run_kg_eval.py` + `src/evaluation/kg_metrics.py` |
@@ -104,8 +104,8 @@
 
 **边界（重要）**：
 
-- 这是**图谱局部实验集**，不属于正式 487 条 Evaluation Dataset（Phase 5）；
-- 不得把 58 任务 exact match（0.2931）外推为"图谱优于 SQL"——它只证明
+- 这是**图谱局部实验集**，不属于正式 480 条 Evaluation Dataset（Phase 5）；
+- 不得把原始 58 任务 exact match（0.2931）外推为"图谱优于 SQL"——它只证明
   "图谱作为关系型知识源可支撑多跳关系查询"（限定 WWI 样例 + 项目 schema）；
 - **Ground Truth 生成红线**：`expected_entities` / `expected_relations`
   必须来自对 DuckDB 的独立 SQL 核验，**禁止**用待评估的 Neo4j / KGTool
@@ -126,7 +126,7 @@
 | Tool Calling | BFCL | 工具调用能力对照 | 未下载 |
 | Tool Calling | ToolBench | 工具调用能力对照 | 未下载 |
 | Agent | GAIA | 复杂任务对照 | 未下载 |
-| 自建评估集 | Enterprise AI Employee Task Dataset | 主评估集（487 条） | ✅ 已构建（Phase 5） |
+| 自建评估集 | Enterprise AI Employee Task Dataset | 主评估集（480 条） | ✅ 已构建（Phase 5） |
 | Phase 2.2 局部检索实验集 | `data/eval/hybrid_eval.jsonl` | 35-chunk 语料上 Dense/BM25/Hybrid 对比 | 已生成（10 query，已入库） |
 | Phase 2.3 局部检索实验集 | `data/eval/retrieval_eval.jsonl` | 190-chunk 语料上 4 模式（+Reranker）对比 | 已生成（56 query，已入库） |
 
@@ -221,7 +221,7 @@
 
 基于 WideWorldImporters 真实维度表 + 合成业务种子数据（`data/runtime/wwi.duckdb`）
 与 27 篇合成企业知识文档（`data/knowledge_base/*.md`）构建的企业任务数据集，
-**实际规模 487 条**（Commit 1 生成，`scripts/build_enterprise_tasks.py`），
+**实际规模 480 条**（Commit 1 生成，`scripts/build_enterprise_tasks.py`），
 用于评估完整系统、Baseline 与消融实验（Phase 5 已落地）。
 
 ### 11.2 任务类别
@@ -237,7 +237,7 @@
 
 ### 11.3 数据结构
 
-`data/eval/enterprise_tasks.jsonl`（Commit 1，487 条），每行一条 JSON：
+`data/eval/enterprise_tasks.jsonl`（Commit 1，480 条），每行一条 JSON：
 
 ```json
 {

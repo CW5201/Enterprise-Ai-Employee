@@ -13,12 +13,12 @@
 > KG Tool + 58 任务真实评测，GT 经 DuckDB SQL 独立核验）；
 > Phase 3 实现 Task-Adaptive Routing（100 任务 A/B/C/D 评测）；
 > Phase 4 完成 Claim-Evidence Verification（120 任务评测）；
-> **Phase 5 收口：487 条统一 Enterprise Task Benchmark + 端到端评测 runner +
+> **Phase 5 收口：480 条统一 Enterprise Task Benchmark + 端到端评测 runner +
 > 10 系统 Baseline/Ablation 矩阵 + 分组/失败分析，详见
 > `docs/phase5/EXPERIMENT_REPORT.md`。**
 > 真实实验环境：BGE-M3 + Real Milvus + BM25 + RRF + BGE-Reranker-v2-M3 +
 > Neo4j 5.26 + Qwen（LLM 路由车道）。
-> **实测结果如实记录（offline harness，487 条全量）**：A_full task success
+> **实测结果如实记录（offline harness，480 条全量）**：A_full task success
 > 0.345 / route 0.394 / tool F1 0.405；B4 规则路由 success 0.450（离线最强
 > 路由基线）；多工具任务 success 0.000–0.067 vs 单工具 0.373（RQ3 核心负结果，
 > 保留不掩盖）；KG 任务 offline 无 Neo4j 记 honest failure。
@@ -158,7 +158,7 @@ AI 数字员工的定位不是"能回答问题的聊天机器人"，而是"能�
 | RAG / Evidence Benchmark | HotpotQA | 检索与证据对照 |
 | Tool Calling Benchmark | BFCL, ToolBench | 工具调用能力对照 |
 | Agent Benchmark | GAIA | 复杂任务对照 |
-| 自建评估集 | Enterprise AI Employee Task Dataset（487 条） | 主评估集 |
+| 自建评估集 | Enterprise AI Employee Task Dataset（480 条） | 主评估集 |
 
 **不伪造"某家真实企业的内部数据"。** 知识库语料一律标注为公开文档或合成企业知识文本。
 第三方资源按原许可证使用，登记于 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)，详见 [`docs/DATASET.md`](docs/DATASET.md)。
@@ -176,7 +176,7 @@ AI 数字员工的定位不是"能回答问题的聊天机器人"，而是"能�
 
 > 最终系统级指标（Task Success Rate 等）已在 Phase 5 由
 > `scripts/run_enterprise_eval.py` + `scripts/run_enterprise_ablation.py`
-> 对 487 条统一 Benchmark 真实运行产生（`docs/phase5/EXPERIMENT_REPORT.md`
+> 对 480 条统一 Benchmark 真实运行产生（`docs/phase5/EXPERIMENT_REPORT.md`
 > 记录完整结果）；Phase 5 之前各阶段只有阶段性指标，无端到端数值。
 > 检索层的阶段性实验数值（Recall@K / MRR / NDCG@5）由
 > `scripts/run_hybrid_eval.py`（Phase 2.2）与 `scripts/run_retrieval_eval.py`
@@ -200,7 +200,7 @@ Phase 2.2 在**当前真实实验环境**下完成了 Hybrid RAG 的阶段性检
 
 - 在 35-chunk 小规模语料上，**Hybrid 与 Dense 指标一致，未表现出普遍增益**；
   语料扩大后（190 chunks / 56 queries）重测，Hybrid 已优于单一通道（§15）。
-- 该实验是 **Phase 2.2 的局部检索实验**，**不等价于最终 487 条 Evaluation
+- 该实验是 **Phase 2.2 的局部检索实验**，**不等价于最终 480 条 Evaluation
   Benchmark**（后者已在 Phase 5 由 `data/eval/enterprise_tasks.jsonl` 构建）。
 
 完整实验设置、Ground Truth、指标与局限见
@@ -333,7 +333,7 @@ enterprise-ai-employee/
 │   ├── knowledge_base/           企业知识库文档（hr / finance / operations / security / business）
 │   ├── schemas/                  数据库 Schema、数据字典、SQL Few-shot
 │   ├── synthetic/                任务生成 / Ground Truth 生成 / 受控扩充
-└── data/eval/enterprise_tasks.jsonl   统一评估集（487 条，Phase 5）
+└── data/eval/enterprise_tasks.jsonl   统一评估集（480 条，Phase 5）
 ├── docs/                         研究与设计文档
 │   ├── ARCHITECTURE.md           系统架构
 │   ├── RESEARCH.md               研究问题、创新点、方法
@@ -406,7 +406,7 @@ npm run build      # vue-tsc 类型检查 + vite 生产构建
 | Phase 2.4 | Neo4j Knowledge Graph：图谱构建 + KG Tool + 安全 Cypher + 58 任务评测 | ✅ 已完成 |
 | Phase 3 | Task-Adaptive Routing：Task Profile + 动态路由 + 多工具融合 + 100 任务评测 | ✅ 已完成 |
 | Phase 4 | Claim-Evidence Verification：Claim/Evidence 模型 + 分层验证引擎 + Answer Guard + 120 任务评测 | ✅ 已完成 |
-| Phase 5 | Evaluation：Baseline + Ablation | ✅ 已完成（487 条统一 Benchmark + 端到端 runner + 10 系统矩阵 + 分组/失败分析 + `docs/phase5/EXPERIMENT_REPORT.md`） |
+| Phase 5 | Evaluation：Baseline + Ablation | ✅ 已完成（480 条统一 Benchmark + 端到端 runner + 10 系统矩阵 + 分组/失败分析 + `docs/phase5/EXPERIMENT_REPORT.md`） |
 | Phase 6 | Vue3 工作台 | ✅ 已完成（8 个页面 + SSE 流式执行与 Trace + 证据/校验面板 + 结果导出与报告下载 + vitest 前端单测） |
 | Phase 7 | Docker + CI | ⬜ 未开始 |
 | Phase 8 | 论文与答辩 | ⬜ 未开始 |

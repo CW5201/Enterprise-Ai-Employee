@@ -4,7 +4,7 @@ These pin the contract that broke once already (FH-INTENT-001): the register
 in ``config/ambiguity_register.yaml`` was filled with ordinary metric words
 ("销售额" / "数量" / "平均" / "增长率" …), and because the rule fast lane
 checks the register *before* the data / knowledge keywords, every such
-question was hard-routed to clarification — 30 of the 487 benchmark questions
+question was hard-routed to clarification — 30 of the 480 benchmark questions
 included.  The guards below keep that from coming back:
 
 - the register may only hold phrasings with no defined 口径;
@@ -104,7 +104,7 @@ def test_register_outranks_data_keywords() -> None:
 
 @pytest.mark.unit
 def test_no_benchmark_task_is_rejected_by_the_register() -> None:
-    """Regression guard for FH-INTENT-001 against the real 487-task benchmark."""
+    """Regression guard for FH-INTENT-001 against the real 480-task benchmark."""
     rejected: list[str] = []
     for line in _BENCHMARK.read_text(encoding="utf-8").splitlines():
         if not line.strip():

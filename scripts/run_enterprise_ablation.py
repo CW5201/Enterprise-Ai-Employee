@@ -1,6 +1,6 @@
 """Run the Phase 5 baseline + ablation matrix (Commit 3) — offline harness.
 
-Drives ``scripts/run_enterprise_eval.py`` over the full 487-task benchmark
+Drives ``scripts/run_enterprise_eval.py`` over the full 480-task benchmark
 for every *graph-based* system (A_full, B_no_verification,
 C_static_no_verification, B4_rule_routing, and the five component
 ablations).  Tool-direct baselines B1/B2/B3 are recorded as
