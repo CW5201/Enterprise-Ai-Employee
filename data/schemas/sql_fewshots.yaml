@@ -2,7 +2,7 @@ version: v0.3
 dialect: duckdb
 target_database: AdventureWorks (WideWorldImporters schema)
 status: verified
-generated_at: '2026-10-11 18:18:05'
+generated_at: '2026-12-01 14:23:33'
 few_shots:
 - id: fs-001
   question: 最近三个月的月度销售额分别是多少（按月拆分，便于计算总额与环比）

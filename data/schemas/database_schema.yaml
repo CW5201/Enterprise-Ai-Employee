@@ -2,7 +2,7 @@ version: v0.2
 dialect: duckdb
 source_database: WideWorldImporters
 status: verified
-generated_at: '2026-10-11 20:46:57'
+generated_at: '2026-12-01 14:23:33'
 tables:
 - name: Application_Cities
   primary_key: []
@@ -184,21 +184,6 @@ tables:
   - name: ValidTo
     type: TIMESTAMP
     nullable: false
-- name: Application_Logs
-  primary_key: []
-  columns:
-  - name: Message
-    type: VARCHAR
-    nullable: false
-  - name: Level
-    type: VARCHAR
-    nullable: false
-  - name: EventTime
-    type: TIMESTAMP
-    nullable: false
-  - name: LogEvent
-    type: VARCHAR
-    nullable: true
 - name: Application_PaymentMethods
   primary_key: []
   columns:
@@ -520,27 +505,6 @@ tables:
   - name: AreaCode
     type: VARCHAR
     nullable: true
-- name: DataLoadSimulation_ColdRoomTemperatures_temp
-  primary_key: []
-  columns:
-  - name: ColdRoomTemperatureID
-    type: BIGINT
-    nullable: false
-  - name: ColdRoomSensorNumber
-    type: INTEGER
-    nullable: false
-  - name: RecordedWhen
-    type: TIMESTAMP
-    nullable: false
-  - name: Temperature
-    type: DECIMAL(10,2)
-    nullable: false
-  - name: ValidFrom
-    type: TIMESTAMP
-    nullable: false
-  - name: ValidTo
-    type: TIMESTAMP
-    nullable: false
 - name: DataLoadSimulation_FicticiousNamePool
   primary_key: []
   columns:
@@ -556,21 +520,6 @@ tables:
   - name: ToEmail
     type: VARCHAR
     nullable: true
-- name: DataLoadSimulation_SeasonVariation
-  primary_key: []
-  columns:
-  - name: Year
-    type: INTEGER
-    nullable: false
-  - name: Season
-    type: SMALLINT
-    nullable: false
-  - name: YearlyVariation
-    type: DOUBLE
-    nullable: false
-  - name: SeasonalVariation
-    type: DOUBLE
-    nullable: false
 - name: Purchasing_PurchaseOrderLines
   primary_key: []
   columns:
@@ -1459,27 +1408,6 @@ tables:
   - name: LastEditedWhen
     type: TIMESTAMP
     nullable: true
-- name: Warehouse_ColdRoomTemperatures
-  primary_key: []
-  columns:
-  - name: ColdRoomTemperatureID
-    type: BIGINT
-    nullable: false
-  - name: ColdRoomSensorNumber
-    type: INTEGER
-    nullable: false
-  - name: RecordedWhen
-    type: TIMESTAMP
-    nullable: false
-  - name: Temperature
-    type: DECIMAL(10,2)
-    nullable: false
-  - name: ValidFrom
-    type: TIMESTAMP
-    nullable: false
-  - name: ValidTo
-    type: TIMESTAMP
-    nullable: false
 - name: Warehouse_ColdRoomTemperatures_Archive
   primary_key: []
   columns:
@@ -1842,48 +1770,6 @@ tables:
     nullable: false
   - name: ValidTo
     type: TIMESTAMP
-    nullable: false
-- name: Warehouse_VehicleTemperatures
-  primary_key: []
-  columns:
-  - name: VehicleTemperatureID
-    type: BIGINT
-    nullable: false
-  - name: VehicleRegistration
-    type: VARCHAR
-    nullable: false
-  - name: ChillerSensorNumber
-    type: INTEGER
-    nullable: false
-  - name: RecordedWhen
-    type: TIMESTAMP
-    nullable: false
-  - name: Temperature
-    type: DECIMAL(10,2)
-    nullable: false
-  - name: FullSensorData
-    type: VARCHAR
-    nullable: true
-  - name: IsCompressed
-    type: BOOLEAN
-    nullable: false
-  - name: CompressedSensorData
-    type: BLOB
-    nullable: true
-- name: dbo_SampleVersion
-  primary_key: []
-  columns:
-  - name: MajorSampleVersion
-    type: INTEGER
-    nullable: false
-  - name: MinorSampleVersion
-    type: INTEGER
-    nullable: false
-  - name: MinSQLServerBuild
-    type: VARCHAR
-    nullable: false
-  - name: RowCount
-    type: INTEGER
     nullable: false
 access:
   read_only: true

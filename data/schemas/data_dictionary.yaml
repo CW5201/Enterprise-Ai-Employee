@@ -1,6 +1,6 @@
 version: v0.3
 status: verified
-generated_at: '2026-10-11 20:46:58'
+generated_at: '2026-12-01 14:23:33'
 source_database: AdventureWorks OLTP (sales facts) + WideWorldImporters (schema)
 source_note: Sales / customer / product / people tables are populated from Microsoft's official AdventureWorks OLTP sample
   dataset. The table and column names keep the WideWorldImporters spelling so existing tool schemas stay valid.
@@ -136,17 +136,6 @@ tables:
       type: TIMESTAMP
     - name: ValidTo
       type: TIMESTAMP
-  Application_Logs:
-    primary_key: []
-    columns:
-    - name: Message
-      type: VARCHAR
-    - name: Level
-      type: VARCHAR
-    - name: EventTime
-      type: TIMESTAMP
-    - name: LogEvent
-      type: VARCHAR
   Application_PaymentMethods:
     primary_key: []
     columns:
@@ -371,21 +360,6 @@ tables:
       type: VARCHAR
     - name: AreaCode
       type: VARCHAR
-  DataLoadSimulation_ColdRoomTemperatures_temp:
-    primary_key: []
-    columns:
-    - name: ColdRoomTemperatureID
-      type: BIGINT
-    - name: ColdRoomSensorNumber
-      type: INTEGER
-    - name: RecordedWhen
-      type: TIMESTAMP
-    - name: Temperature
-      type: DECIMAL(10,2)
-    - name: ValidFrom
-      type: TIMESTAMP
-    - name: ValidTo
-      type: TIMESTAMP
   DataLoadSimulation_FicticiousNamePool:
     primary_key: []
     columns:
@@ -397,17 +371,6 @@ tables:
       type: VARCHAR
     - name: ToEmail
       type: VARCHAR
-  DataLoadSimulation_SeasonVariation:
-    primary_key: []
-    columns:
-    - name: Year
-      type: INTEGER
-    - name: Season
-      type: SMALLINT
-    - name: YearlyVariation
-      type: DOUBLE
-    - name: SeasonalVariation
-      type: DOUBLE
   Purchasing_PurchaseOrderLines:
     primary_key: []
     columns:
@@ -1019,21 +982,6 @@ tables:
       type: INTEGER
     - name: LastEditedWhen
       type: TIMESTAMP
-  Warehouse_ColdRoomTemperatures:
-    primary_key: []
-    columns:
-    - name: ColdRoomTemperatureID
-      type: BIGINT
-    - name: ColdRoomSensorNumber
-      type: INTEGER
-    - name: RecordedWhen
-      type: TIMESTAMP
-    - name: Temperature
-      type: DECIMAL(10,2)
-    - name: ValidFrom
-      type: TIMESTAMP
-    - name: ValidTo
-      type: TIMESTAMP
   Warehouse_ColdRoomTemperatures_Archive:
     primary_key: []
     columns:
@@ -1288,36 +1236,6 @@ tables:
       type: TIMESTAMP
     - name: ValidTo
       type: TIMESTAMP
-  Warehouse_VehicleTemperatures:
-    primary_key: []
-    columns:
-    - name: VehicleTemperatureID
-      type: BIGINT
-    - name: VehicleRegistration
-      type: VARCHAR
-    - name: ChillerSensorNumber
-      type: INTEGER
-    - name: RecordedWhen
-      type: TIMESTAMP
-    - name: Temperature
-      type: DECIMAL(10,2)
-    - name: FullSensorData
-      type: VARCHAR
-    - name: IsCompressed
-      type: BOOLEAN
-    - name: CompressedSensorData
-      type: BLOB
-  dbo_SampleVersion:
-    primary_key: []
-    columns:
-    - name: MajorSampleVersion
-      type: INTEGER
-    - name: MinorSampleVersion
-      type: INTEGER
-    - name: MinSQLServerBuild
-      type: VARCHAR
-    - name: RowCount
-      type: INTEGER
 metrics:
   total_revenue:
     chinese: 总营收

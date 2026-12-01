@@ -3,7 +3,45 @@
 > 实验模式：**offline-deterministic harness**（真实 DuckDB 业务库 + 真实 27 篇
 > 合成知识库 + 确定性路由/工具；未接入 live Milvus / Neo4j / LLM 在线链路）。
 > 所有数字由 `scripts/run_enterprise_eval.py` + `scripts/analyze_enterprise_failures.py`
-> 对 487 条统一 Benchmark 全量运行后**自动生成**，未手工填写；负结果保留。
+> 对 480 条统一 Benchmark 全量运行后**自动生成**，未手工填写；负结果保留。
+
+> **Phase 0 校准与重跑说明（2026-12-01）**：数据集实际为 **480 条唯一记录**，此前
+> 文档中的 487 是规划目标。Phase 0 已用 `scripts/import_wwi.py` +
+> `scripts/import_adventureworks.py` 重建运行时数据库，并重新执行
+> `python scripts/run_enterprise_ablation.py --offline`，生成
+> `artifacts/phase5/baseline_ablation_summary.json`（真实脚本产物，未手填）。
+> 下文第 4 节之后的历史表格仍为 Phase 5 原运行结果，未逐项替换；只有下面
+> 「Phase 0 重跑」表是 2026-12-01 当前 checkout 的可复算结果。详见
+> [`data/eval/DATASET_VERSIONS.md`](../../data/eval/DATASET_VERSIONS.md)。
+
+
+## Phase 0 重跑（2026-12-01，可复算）
+
+- 命令：`python scripts/run_enterprise_ablation.py --offline`
+- 环境：offline-deterministic harness；未连接 live Milvus / Neo4j / LLM。
+- 数据：`data/runtime/wwi.duckdb` 由 WWI DDL/维度数据 + AdventureWorks OLTP 事实表重建
+  （`Sales_Orders` 31,465、`Sales_OrderLines` 121,317、`Sales_Customers` 19,820、
+  `Warehouse_StockItems` 504、`Purchasing_Suppliers` 104）。
+- 结果：10 个系统 × 480 任务全部完成；B2_static_rag / B3_static_sql 因 offline
+  无 live BGE-M3/Milvus 而按脚本记录原因跳过（未伪造结果）。
+
+| System | Tasks | Success | Tool F1 | Route Acc | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| A_full | 480 | 0.331 | 0.392 | 0.381 | 226.3 |
+| B_no_verification | 480 | 0.331 | 0.392 | 0.381 | 213.2 |
+| C_static_no_verification | 480 | 0.008 | 0.010 | 0.329 | 215.9 |
+| B4_rule_routing | 480 | 0.435 | 0.458 | 0.421 | 196.8 |
+| abl_w_dynamic_routing | 480 | 0.008 | 0.010 | 0.329 | 234.2 |
+| abl_w_kg | 480 | 0.331 | 0.392 | 0.381 | 232.3 |
+| abl_w_hybrid_retrieval | 480 | 0.331 | 0.392 | 0.381 | 227.0 |
+| abl_w_reranker | 480 | 0.331 | 0.392 | 0.381 | 227.9 |
+| abl_w_verification | 480 | 0.331 | 0.392 | 0.381 | 215.9 |
+| B1_llm_only | 480 | 0.000 | 0.010 | 0.094 | 0.0 |
+
+> 注意：下文历史章节中“700 客户 / 800 订单 / 120 商品 / 60 供应商”等描述对应
+> Phase 5 当时的合成种子数据；当前 checkout 已改用公开 AdventureWorks 事实表，
+> 两次数值不可直接逐项对比。任何对外引用请以本节或
+> `artifacts/phase5/baseline_ablation_summary.json` 为准。
 
 ---
 
@@ -28,7 +66,7 @@ Baseline + Component Ablation + Failure Analysis，回答三个研究问题
 
 ## 3. Enterprise Task Benchmark
 
-`data/eval/enterprise_tasks.jsonl`：**487 条**统一任务（Commit 1）。
+`data/eval/enterprise_tasks.jsonl`：**480 条**统一任务（Commit 1）。
 
 | 维度 | 分布 |
 |---|---|
@@ -74,7 +112,7 @@ Question
 
 ## 6. Experimental Setup
 
-- **Benchmark**：487 条全量，offline-deterministic；
+- **Benchmark**：480 条全量，offline-deterministic；
 - **组件**：真实 DuckDB（`data/runtime/wwi.duckdb`，500 客户 / 800 订单 /
   120 商品 / 60 供应商）+ 真实 27 文档 / 190 chunk 合成知识库（Milvus 侧在
   offline 用 fake dense 后端，RAG 命中经真实 `RAGRetrievalNode` 回注）；
@@ -244,7 +282,7 @@ Phase 4  验证 unsupported    →  Phase 5  answer leakage（online 才量化�
 
 ## 16. Research Findings
 
-在本实验数据集（487 条合成企业任务）与当前 offline-deterministic 配置下：
+在本实验数据集（480 条合成企业任务）与当前 offline-deterministic 配置下：
 
 1. **RQ1**：动态路由优于纯静态路由的 SQL 侧工具选择（0.405 vs 0.010
    tool F1），但在 easy 单工具任务上规则路由 success 更高
@@ -269,7 +307,7 @@ Phase 4  验证 unsupported    →  Phase 5  answer leakage（online 才量化�
   因此 **w/o KG / w/o Hybrid / w/o Reranker / w/o Verification 消融
   在 offline 下与 A_full 指标相同**——这些组件的真实贡献需
   **online end-to-end 运行**（Milvus + Neo4j + live LLM）才能分离。
-- **数据规模**：487 条，其中 structured_lookup 276 条偏多（KG 子集
+- **数据规模**：480 条，其中 structured_lookup 276 条偏多（KG 子集
   offline 拉低 structured_lookup 总 success）；难度分布 easy 偏多。
 - **合成数据**：业务数值来自 synthetic 种子数据，仅用于流程与 GT
   一致性验证，非真实经营指标。

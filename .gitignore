@@ -91,10 +91,16 @@ config/local.*.yaml
 
 # --- Experiment artifacts (large outputs stay local; small summaries may be
 # re-added explicitly, e.g. a hand-sized JSON report) ---------------------
-artifacts/
+artifacts/*
 !artifacts/evaluation/
 artifacts/evaluation/*.json
 artifacts/evaluation/*.csv
+# Phase 5 summary backs GET /api/evaluation/summary; keep the small summary in
+# version control so a fresh checkout has a real (script-generated) artifact.
+!artifacts/phase5/
+artifacts/phase5/*
+!artifacts/phase5/baseline_ablation_summary.json
+!artifacts/phase5/baseline_ablation_summary.md
 
 # --- Phase 2.3 experiment artifacts (full runs stay local; docs only) ------
 artifacts/phase2.3/
