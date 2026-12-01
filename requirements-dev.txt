@@ -1,18 +1,19 @@
 # ---------------------------------------------------------------------------
 # Enterprise AI Employee - development / test dependencies
 # Install with: pip install -r requirements.txt -r requirements-dev.txt
+# Versions verified in the Phase 0 environment (Python 3.11.9, Windows).
 # ---------------------------------------------------------------------------
 
 -r requirements.txt
 
 # --- Testing ---------------------------------------------------------------
-pytest>=8.3
-pytest-asyncio>=0.24
-coverage>=7.6
+pytest==8.4.2
+pytest-asyncio==0.26.0
+coverage==7.15.4
 
 # --- Static analysis / linting --------------------------------------------
-ruff>=0.7
-mypy>=1.13
+ruff==0.16.2
+mypy==1.20.2
 
 # --- Type stubs ------------------------------------------------------------
-types-PyYAML>=6.0
+types-PyYAML==6.0.12.20260906

@@ -1,42 +1,54 @@
 # ---------------------------------------------------------------------------
-# Enterprise AI Employee - runtime dependencies (Phase 0 placeholder)
+# Enterprise AI Employee - runtime dependencies
 #
-# Only libraries that belong to the LOCKED tech stack are listed here.
-# Adding anything else requires an update to ADR.md first.
-# Versions are lower-bound only during Phase 0; they are pinned once the
-# Phase 1 minimum loop is running.
+# Phase 0: versions below are the exact versions verified in the Phase 0
+# environment (Python 3.11.9 / Windows).  They are pins, not lower bounds, so
+# that `pip install .` / `pip install -r requirements.txt` reproduces a working
+# LangGraph stack instead of silently pulling an incompatible major version.
+#
+# Critical compatibility constraint (verified 2026-11-30):
+#   langgraph 0.3.34        requires langchain-core >=0.1,<0.4
+#   langchain-core 0.3.86   requires langsmith >=0.3.45,<1.0
+#   langchain 0.3.27        requires langchain-core >=0.3.72,<1.0
+#   langchain 1.x           requires langchain-core >=1.4  -> BREAKS LangGraph 0.3.x
+# Do not upgrade langchain to 1.x while LangGraph stays on 0.3.x.
+# `requirements.lock` records the full resolved runtime closure.
 # ---------------------------------------------------------------------------
 
 # --- Agent / Orchestration -------------------------------------------------
-langgraph>=0.2
-langchain-core>=0.3          # used only as a necessary base component
+langgraph==0.3.34
+langchain-core==0.3.86
+langchain==0.3.27            # langchain-core.globals imports the top-level package
 
 # --- Backend / API ---------------------------------------------------------
-fastapi>=0.115
-uvicorn[standard]>=0.32
-pydantic>=2.9
-pydantic-settings>=2.6
-sse-starlette>=2.1
-httpx>=0.27                  # LLM transport placeholder for src/core/llm_client.py
+fastapi==0.141.1
+uvicorn[standard]==0.54.0
+pydantic==2.13.4
+pydantic-settings==2.15.0
+sse-starlette==3.4.8
+httpx==0.28.1                # LLM transport placeholder for src/core/llm_client.py
 
 # --- Vector database -------------------------------------------------------
-pymilvus>=2.4
+pymilvus==3.0.1
 
 # --- Knowledge graph -------------------------------------------------------
-neo4j>=5.25
+neo4j==6.3.1
 
 # --- Business database -----------------------------------------------------
-duckdb>=1.1
+duckdb==1.5.5
 
 # --- Data analysis ---------------------------------------------------------
-pandas>=2.2
-numpy>=1.26
+pandas==2.3.3
+numpy==2.4.6
 
 # --- Embedding / Reranker --------------------------------------------------
-sentence-transformers>=3.2   # BGE-M3 and BGE-Reranker-v2-M3 runtime
+sentence-transformers==5.6.0   # BGE-M3 and BGE-Reranker-v2-M3 runtime
 
 # --- Retrieval -------------------------------------------------------------
-rank-bm25>=0.2.2             # BM25 sparse retrieval for hybrid RAG
+rank-bm25==0.2.2               # BM25 sparse retrieval for hybrid RAG
+
+# --- Reporting -------------------------------------------------------------
+markdown==3.10.2               # optional HTML report rendering (src/evaluation)
 
 # --- Config ----------------------------------------------------------------
-PyYAML>=6.0
+PyYAML==6.0.3

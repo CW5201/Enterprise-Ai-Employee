@@ -24,16 +24,53 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Intended Audience :: Science/Research",
 ]
-dependencies = []
+# Runtime dependencies.  Kept in sync with requirements.txt (same exact pins).
+# Do NOT move these to optional-dependencies: `pip install .` must produce a
+# runnable service (Phase 0 defect: empty list meant no runtime deps at all).
+dependencies = [
+    # Agent / orchestration — pinned together, see requirements.txt header.
+    "langgraph==0.3.34",
+    "langchain-core==0.3.86",
+    "langchain==0.3.27",
+    # Backend / API
+    "fastapi==0.141.1",
+    "uvicorn[standard]==0.54.0",
+    "pydantic==2.13.4",
+    "pydantic-settings==2.15.0",
+    "sse-starlette==3.4.8",
+    "httpx==0.28.1",
+    # Data stores
+    "pymilvus==3.0.1",
+    "neo4j==6.3.1",
+    "duckdb==1.5.5",
+    # Analysis / embedding / retrieval
+    "pandas==2.3.3",
+    "numpy==2.4.6",
+    "sentence-transformers==5.6.0",
+    "rank-bm25==0.2.2",
+    "markdown==3.10.2",
+    # Config
+    "PyYAML==6.0.3",
+]
 
 [project.urls]
 Repository = "https://github.com/CW5201/enterprise-ai-employee"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "coverage>=7.6", "ruff>=0.7", "mypy>=1.13"]
+dev = [
+    "pytest==8.4.2",
+    "pytest-asyncio==0.26.0",
+    "coverage==7.15.4",
+    "ruff==0.16.2",
+    "mypy==1.20.2",
+    "types-PyYAML==6.0.12.20260906",
+]
 
-[tool.setuptools]
-packages = ["src"]
+[tool.setuptools.packages.find]
+# `packages = ["src"]` only shipped src/__init__.py, so an installed wheel could
+# not import src.api / src.core / … .  Discover every src subpackage instead.
+include = ["src*"]
+exclude = ["src.frontend*"]
 
 # ---------------------------------------------------------------------------
 # pytest
