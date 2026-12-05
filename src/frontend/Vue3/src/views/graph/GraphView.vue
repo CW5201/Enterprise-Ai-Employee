@@ -88,7 +88,9 @@ const entities = ref<GraphEntity[]>([])
 const relations = ref<GraphRelation[]>([])
 const entitySearch = ref('')
 const selected = ref<GraphEntity | null>(null)
-const loading = ref(false)
+// Start in the loading state so "no entities" does not flash before the
+// initial fetch in onMounted resolves.
+const loading = ref(true)
 
 const graphRef = ref<HTMLDivElement | null>(null)
 let graphChart: echarts.ECharts | null = null

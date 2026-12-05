@@ -282,6 +282,13 @@ function streamStepTitle(ev: StreamEvent): string {
       return '完成'
     case 'error':
       return '执行失败'
+    case 'step':
+      // The intent node is intentionally not mapped to task_started on the
+      // wire, so it arrives as a generic `step` event with step="intent".
+      // Fold it into the task-understanding row instead of adding a raw
+      // "intent" row to the trace.
+      if (ev.step === 'intent') return '任务理解'
+      return ev.step || ev.type
     default:
       return ev.step || ev.type
   }
@@ -289,6 +296,8 @@ function streamStepTitle(ev: StreamEvent): string {
 
 function streamStepDetail(ev: StreamEvent, prev: string | undefined): string | undefined {
   const p = ev.payload as Record<string, unknown>
+  // Intent node delta arrives as a generic `step` event (see streamStepTitle).
+  if (ev.step === 'intent') return (p.intent as string) || prev
   switch (ev.type) {
     case 'routing':
       return (p.route as string) || undefined
@@ -496,6 +505,24 @@ async function runStream(q?: string) {
             vStep.status = 'ok'
             vStep.detail = `支持 ${s.supported_claims ?? 0} / 不支持 ${s.unsupported_claims ?? 0} / 冲突 ${s.conflicts ?? 0}`
           }
+        } else {
+          // The stream closed without an `error` or `completed` frame (proxy
+          // timeout / torn-down SSE). Nothing else surfaces that to the user,
+          // so make the interruption explicit instead of silently returning to
+          // the empty result pane.
+          trace.value.push({
+            title: '执行失败',
+            detail: '连接已中断，未收到完成事件',
+            status: 'error',
+          })
+          messages.value.push({ role: 'ai', text: '执行中断：未收到完成事件，请重试。' })
+        }
+        // A node that is the only one for its step (e.g. the guard node) never
+        // gets a follow-up event to close it, so its row would stay "running"
+        // forever after the run ends. Close every dangling row explicitly.
+        for (const step of trace.value) {
+          if (step.status !== 'running') continue
+          step.status = finalState && finalState.status !== 'failed' ? 'ok' : 'error'
         }
         streaming.value = false
         refreshHistory()

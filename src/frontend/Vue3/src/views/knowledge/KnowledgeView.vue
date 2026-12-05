@@ -64,7 +64,9 @@ import { getKnowledgeContent, listKnowledgeDocuments } from '@/api/knowledge'
 import type { KnowledgeDocument } from '@/types'
 
 const docs = ref<KnowledgeDocument[]>([])
-const loading = ref(false)
+// Start in the loading state so the empty-state panel does not flash before
+// the initial fetch in onMounted resolves.
+const loading = ref(true)
 const query = ref('')
 const department = ref('')
 const departments = ref<string[]>([])

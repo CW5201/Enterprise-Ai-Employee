@@ -122,7 +122,9 @@ import { getEvaluationSummary } from '@/api/evaluation'
 import type { EvaluationEntry, EvaluationSummary } from '@/types'
 
 const summary = ref<EvaluationSummary | null>(null)
-const loading = ref(false)
+// Start in the loading state: these pages fetch in onMounted, and a `false`
+// initial value made the "results unavailable" alert flash on first paint.
+const loading = ref(true)
 const loadError = ref('')
 
 const chartRef = ref<HTMLDivElement | null>(null)

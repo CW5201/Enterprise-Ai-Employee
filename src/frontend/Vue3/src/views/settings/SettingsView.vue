@@ -50,7 +50,9 @@ import type { HealthResponse } from '@/types'
 // GET /health - nothing is hardcoded here, so the page cannot claim Milvus is
 // in use while the API is actually answering from the in-memory fallback.
 const health = ref<HealthResponse | null>(null)
-const loading = ref(false)
+// Start in the loading state so the runtime table does not flash empty
+// before the initial /health fetch resolves.
+const loading = ref(true)
 const loadError = ref('')
 
 const healthRows = computed(() => {

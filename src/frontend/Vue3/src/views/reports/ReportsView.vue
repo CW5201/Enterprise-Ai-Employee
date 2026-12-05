@@ -52,7 +52,11 @@
           <div class="kv"><span>正文长度</span><span>{{ detail.content_chars }} 字符</span></div>
         </div>
 
-        <pre v-if="detail.markdown" class="report-body">{{ detail.markdown }}</pre>
+        <div
+          v-if="detail.markdown"
+          class="report-body markdown-body"
+          v-html="renderedMarkdown"
+        ></div>
         <div v-else class="panel-empty">该报告装配失败，正文为空。</div>
 
         <a
@@ -68,12 +72,15 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { getReport, listReports, reportDownloadUrl } from '@/api/reports'
+import { renderMarkdown } from '@/utils/markdown'
 import type { ReportDetail, ReportRecord } from '@/types'
 
 const reports = ref<ReportRecord[]>([])
-const loading = ref(false)
+// Start in the loading state so "no reports" does not flash before the
+// initial fetch in onMounted resolves.
+const loading = ref(true)
 const loadError = ref('')
 
 const detailVisible = ref(false)
@@ -81,6 +88,10 @@ const detail = ref<ReportDetail | null>(null)
 const detailLoading = ref(false)
 const detailError = ref('')
 const selected = ref<ReportRecord | null>(null)
+
+const renderedMarkdown = computed(() =>
+  detail.value?.markdown ? renderMarkdown(detail.value.markdown) : '',
+)
 
 function fileName(id: string): string {
   return `report-${id.slice(0, 8)}.md`
@@ -142,18 +153,94 @@ onMounted(load)
   word-break: break-all;
 }
 
-/* The report body is Markdown shown as-is: no Markdown renderer is pulled in
-   for it, the text is displayed verbatim in its source form. */
+/* Rendered Markdown (safe subset, see utils/markdown.ts). */
 .report-body {
   background: var(--eae-surface-alt);
   border: 1px solid var(--eae-border);
   border-radius: var(--eae-radius-sm);
   padding: var(--eae-space-3);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.7;
-  white-space: pre-wrap;
   word-break: break-word;
   margin: 0;
+}
+
+.report-body :deep(h1),
+.report-body :deep(h2),
+.report-body :deep(h3),
+.report-body :deep(h4),
+.report-body :deep(h5),
+.report-body :deep(h6) {
+  margin: 14px 0 8px;
+  line-height: 1.4;
+}
+
+.report-body :deep(h1) {
+  font-size: 18px;
+}
+
+.report-body :deep(h2) {
+  font-size: 16px;
+}
+
+.report-body :deep(h3) {
+  font-size: 14px;
+}
+
+.report-body :deep(p) {
+  margin: 0 0 10px;
+  white-space: pre-wrap;
+}
+
+.report-body :deep(ul),
+.report-body :deep(ol) {
+  margin: 0 0 10px;
+  padding-left: 22px;
+}
+
+.report-body :deep(li) {
+  margin-bottom: 4px;
+}
+
+.report-body :deep(blockquote) {
+  margin: 0 0 10px;
+  padding-left: 10px;
+  border-left: 3px solid var(--eae-border);
+  color: var(--eae-text-secondary);
+  white-space: pre-wrap;
+}
+
+.report-body :deep(code) {
+  background: var(--eae-surface);
+  border: 1px solid var(--eae-border);
+  border-radius: 3px;
+  padding: 0 3px;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+}
+
+.report-body :deep(pre) {
+  background: var(--eae-surface);
+  border: 1px solid var(--eae-border);
+  border-radius: var(--eae-radius-sm);
+  padding: var(--eae-space-2);
+  overflow-x: auto;
+}
+
+.report-body :deep(pre code) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.report-body :deep(hr) {
+  border: 0;
+  border-top: 1px solid var(--eae-border);
+  margin: 12px 0;
+}
+
+.report-body :deep(a) {
+  color: var(--eae-primary);
 }
 
 .download-link {

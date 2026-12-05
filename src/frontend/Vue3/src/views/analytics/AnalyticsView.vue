@@ -78,7 +78,9 @@ import type { AnalyticsSummary, AnalyticsTrends } from '@/types'
 
 const summary = ref<AnalyticsSummary | null>(null)
 const trends = ref<AnalyticsTrends | null>(null)
-const loading = ref(false)
+// Start in the loading state: these pages fetch in onMounted, and a `false`
+// initial value made the "dataset unavailable" alert flash on first paint.
+const loading = ref(true)
 const error = ref('')
 
 const trendRef = ref<HTMLDivElement | null>(null)

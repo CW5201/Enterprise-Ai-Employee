@@ -42,7 +42,9 @@ interface HealthRow {
 }
 
 const rows = ref<HealthRow[]>([])
-const loading = ref(false)
+// Start in the loading state so "no data" does not flash before the
+// initial /health fetch resolves.
+const loading = ref(true)
 const error = ref('')
 
 async function loadHealth() {
