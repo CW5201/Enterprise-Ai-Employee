@@ -153,6 +153,7 @@ class MultiToolExecutionNode:
         # with no evidence and answers "the tool produced no data".
         last_sql = ""
         last_sql_result: Any | None = None
+        last_kg_result: dict[str, Any] = {}
         rag_chunks: list[RetrievedChunk] = []
 
         for step in sorted(plan, key=lambda s: int(s.get("step", 0))):
@@ -207,6 +208,8 @@ class MultiToolExecutionNode:
                 if tool == "sql":
                     last_sql = str(payload.get("sql") or "")
                     last_sql_result = payload.get("sql_result")
+                elif tool == "kg":
+                    last_kg_result = dict(payload.get("data") or {})
                 elif tool == "rag":
                     rag_chunks.extend(payload.get("retrieved_context") or [])
             else:
@@ -236,6 +239,7 @@ class MultiToolExecutionNode:
             # when no sql step succeeded.
             "sql": last_sql,
             "sql_result": last_sql_result,
+            "kg_result": last_kg_result,
             "retrieved_context": rag_chunks,
         }
 
@@ -330,10 +334,23 @@ class MultiToolExecutionNode:
         finally:
             kg.close()
         ok = bool(res.get("success"))
+        # ``KGTool.run`` returns ``data`` (the record list) and ``rows`` (a
+        # row *count*).  Keep both: ``rows`` is part of the public envelope
+        # contract, while downstream evidence collection needs the actual
+        # records.  Passing the integer count through as the record list made
+        # the Phase 4 evidence adapter call ``len(int)`` and crash.
+        records = res.get("data")
+        if not isinstance(records, list):
+            records = []
         return {
             "tool": "kg",
             "success": ok,
-            "data": {"rows": res.get("rows"), "query_type": res.get("query_type")},
+            "data": {
+                "rows": res.get("rows"),
+                "records": records,
+                "query_type": res.get("query_type"),
+                "template_id": template,
+            },
             "error": None if ok else (res.get("error") or {}).get("code"),
             "error_details": (res.get("error") or {}),
             "evidence": [],

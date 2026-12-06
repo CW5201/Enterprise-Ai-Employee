@@ -89,9 +89,16 @@ def collect_evidence(state: AgentState) -> list[Evidence]:
             hits = tr.get("results") or data.get("hits") or []
             add([adapt_rag(h) for h in hits])
         elif tool == "kg":
+            # ``data.records`` is the KG record list; older payloads only had
+            # ``rows`` (either a list of records or a row count).  Only a list
+            # is valid here — the adapter takes ``len(records)``.
+            records = data.get("records")
+            if not isinstance(records, list):
+                legacy_rows = data.get("rows")
+                records = legacy_rows if isinstance(legacy_rows, list) else []
             add(adapt_tool_result("kg", {
                 "success": tr.get("success"),
-                "data": data.get("rows") or [],
+                "data": records,
                 "template_id": data.get("template_id") or data.get("query_type") or "",
                 "query_type": data.get("query_type") or data.get("template_id") or "",
             }))

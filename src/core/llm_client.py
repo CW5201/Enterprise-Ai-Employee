@@ -227,6 +227,8 @@ def _parse_json_payload(text: Any) -> Any:
     if isinstance(text, dict):
         return text
     raw = str(text).strip()
+    if not raw:
+        raise json.JSONDecodeError("Empty completion", str(text), 0)
     if raw.startswith("```"):
         # opening fence, optional language tag
         first_nl = raw.find("\n")
@@ -234,7 +236,18 @@ def _parse_json_payload(text: Any) -> Any:
         if body.rstrip().endswith("```"):
             body = body.rstrip()[:-3]
         raw = body.strip()
-    return json.loads(raw)
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        # OpenAI-compatible providers occasionally wrap the JSON in prose
+        # ("Here is the result: {...}") even when asked for JSON only.
+        # Decode the first object/array and ignore the surrounding text; a
+        # genuinely truncated payload still raises.
+        starts = [idx for idx in (raw.find("{"), raw.find("[")) if idx != -1]
+        if not starts:
+            raise
+        decoded, _end = json.JSONDecoder().raw_decode(raw[min(starts):])
+        return decoded
 
 
 class _QwenOpenAIBackend(_BaseBackend):
@@ -338,27 +351,54 @@ class _QwenOpenAIBackend(_BaseBackend):
         if "title" in schema:
             del schema["title"]
         schema_json = json.dumps(schema, ensure_ascii=False, indent=2)
-        body = {
-            "model": self.model,
-            "messages": self._messages(
-                system + "\n\nRespond with a JSON object matching EXACTLY this JSON schema:\n"
-                + schema_json,
-                user,
-            ),
-            "temperature": self.temperature,
-            "max_tokens": self.max_tokens,
-        }
-        text = self._post(body).get("choices", [{}])[0].get("message", {}).get("content", "")
-        raw = _parse_json_payload(text)
-        if raw is None:
-            raise LLMError("Model returned empty JSON body", retryable=True)
-        try:
-            return model.model_validate(raw)
-        except ValidationError as exc:
-            raise LLMError(
-                f"Structured output failed Pydantic validation: {exc.errors()[:3]}",
-                retryable=True,
-            ) from exc
+        instruction = (
+            system
+            + "\n\nRespond with a JSON object matching EXACTLY this JSON schema:\n"
+            + schema_json
+        )
+        attempts = max(1, self.max_retries + 1)
+        last_error: Exception | None = None
+        for attempt in range(attempts):
+            system_text = instruction
+            if attempt:
+                # A live model occasionally answers with prose or an empty
+                # body.  Re-ask explicitly instead of failing the whole
+                # pipeline on a recoverable formatting error.
+                system_text += (
+                    "\n\nYour previous reply was not valid JSON. Reply with ONLY "
+                    "the JSON object: no prose, no markdown fences, no trailing text."
+                )
+            body = {
+                "model": self.model,
+                "messages": self._messages(system_text, user),
+                "temperature": self.temperature,
+                # A truncated JSON body (unterminated string) is a token-budget
+                # failure, not a formatting one.  Grow the budget on each retry
+                # so a long answer/claim list can still be parsed.
+                "max_tokens": min(8192, self.max_tokens * (2 ** attempt)),
+            }
+            text = self._post(body).get("choices", [{}])[0].get("message", {}).get("content", "")
+            try:
+                raw = _parse_json_payload(text)
+                return model.model_validate(raw)
+            except ValidationError as exc:
+                last_error = LLMError(
+                    f"Structured output failed Pydantic validation: {exc.errors()[:3]}",
+                    retryable=True,
+                )
+            except json.JSONDecodeError as exc:
+                last_error = LLMError(
+                    f"Model returned invalid JSON: {exc}", retryable=True
+                )
+            except LLMError as exc:  # empty body
+                last_error = exc
+            if attempt + 1 < attempts:
+                time.sleep(self._retry_delay(attempt, None))
+        assert last_error is not None
+        raise LLMError(
+            f"Structured output invalid after {attempts} attempt(s): {last_error}",
+            retryable=True,
+        ) from last_error
 
 
 # ---------------------------------------------------------------------------

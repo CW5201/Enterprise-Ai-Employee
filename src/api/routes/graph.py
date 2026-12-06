@@ -57,6 +57,88 @@ def _neo4j_client() -> Any | None:
     return _shared_client
 
 
+# Business keys used when a node has no display name.  The KG nodes are typed
+# (Customer / Order / Invoice / StockItem / Supplier / BuyingGroup / City) and
+# only Customer, StockItem, Supplier, BuyingGroup and City carry ``name``;
+# Order and Invoice are identified by their numeric id.  Without a fallback the
+# UI receives ``target: null`` for every order/invoice relation and renders a
+# single broken "null" node.
+_ID_KEYS: tuple[tuple[str, str], ...] = (
+    ("customer_id", "Customer"),
+    ("order_id", "Order"),
+    ("invoice_id", "Invoice"),
+    ("stock_item_id", "StockItem"),
+    ("supplier_id", "Supplier"),
+    ("buying_group_id", "BuyingGroup"),
+    ("city_id", "City"),
+    ("delivery_city_id", "City"),
+)
+
+# Per-label business key.  This must take priority over the property order in
+# ``_ID_KEYS``: an Order node also carries ``customer_id``, so a naive scan
+# would label the order as "Customer #29484" instead of "Order #50756".
+_LABEL_ID_KEY: dict[str, str] = {
+    "customer": "customer_id",
+    "order": "order_id",
+    "invoice": "invoice_id",
+    "stockitem": "stock_item_id",
+    "supplier": "supplier_id",
+    "buyinggroup": "buying_group_id",
+    "city": "city_id",
+}
+
+
+def _node_label(node: Any) -> str:
+    try:
+        return str(next(iter(node.labels), ""))
+    except Exception:  # noqa: BLE001 - non-Node value from a custom driver
+        return ""
+
+
+def _node_props(node: Any) -> dict[str, Any]:
+    try:
+        return dict(node)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _display_name(node: Any) -> str:
+    """Human-readable label for any KG node (never ``None``)."""
+    props = _node_props(node)
+    name = props.get("name")
+    if name not in (None, ""):
+        return str(name)
+    label = _node_label(node)
+    key = _LABEL_ID_KEY.get(label.lower())
+    if key:
+        value = props.get(key)
+        if value not in (None, ""):
+            return f"{label} #{value}"
+    for key, label in _ID_KEYS:
+        value = props.get(key)
+        if value not in (None, ""):
+            return f"{label} #{value}"
+    element_id = getattr(node, "element_id", None)
+    return str(element_id) if element_id else ""
+
+
+def _entity_id(node: Any) -> str:
+    """Stable id for a KG node: business key first, element id as fallback."""
+    props = _node_props(node)
+    label = _node_label(node)
+    key = _LABEL_ID_KEY.get(label.lower())
+    if key:
+        value = props.get(key)
+        if value not in (None, ""):
+            return str(value)
+    for key, _label in (("id", ""), *_ID_KEYS):
+        value = props.get(key)
+        if value not in (None, ""):
+            return str(value)
+    element_id = getattr(node, "element_id", None)
+    return str(element_id) if element_id else ""
+
+
 def _query_entities(client: Any, search: str | None, limit: int) -> list[dict[str, Any]]:
     if client is None:
         return []
@@ -82,13 +164,12 @@ def _query_entities(client: Any, search: str | None, limit: int) -> list[dict[st
         if node is None:
             continue
         try:
-            name = node.get("name", "")
             label = next(iter(node.labels), "")
         except AttributeError:  # driver not installed / non-Node value
             continue
         entities.append({
-            "id": str(node.get("id", "")),
-            "name": name,
+            "id": _entity_id(node),
+            "name": _display_name(node),
             "type": label,
             "properties": {k: v for k, v in dict(node).items() if k not in ("id", "name")},
         })
@@ -101,15 +182,13 @@ def _query_relations(client: Any, entity_name: str | None, limit: int) -> list[d
     if entity_name:
         cypher = (
             "MATCH (a {name: $name})-[r]->(b) "
-            "RETURN a.name AS source_name, type(r) AS rel_type, b.name AS target_name "
-            "LIMIT $limit"
+            "RETURN a, type(r) AS rel_type, b LIMIT $limit"
         )
         params: dict[str, Any] = {"name": entity_name, "limit": limit}
     else:
         cypher = (
             "MATCH (a)-[r]->(b) "
-            "RETURN a.name AS source_name, type(r) AS rel_type, b.name AS target_name "
-            "LIMIT $limit"
+            "RETURN a, type(r) AS rel_type, b LIMIT $limit"
         )
         params = {"limit": limit}
 
@@ -122,9 +201,9 @@ def _query_relations(client: Any, entity_name: str | None, limit: int) -> list[d
     relations: list[dict[str, Any]] = []
     for row in result.records:
         relations.append({
-            "source": row.get("source_name", ""),
+            "source": _display_name(row.get("a")),
             "type": row.get("rel_type", ""),
-            "target": row.get("target_name", ""),
+            "target": _display_name(row.get("b")),
         })
     return relations
 

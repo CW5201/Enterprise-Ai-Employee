@@ -226,6 +226,22 @@ class TestSqlFailureReason:
         assert tr["success"] is False
         assert tr["error"]
 
+    def test_kg_lifts_records_and_count_for_the_answer_node(self) -> None:
+        """KG must expose the record list, not only the integer row count."""
+        node, mocks = _node()
+        mocks["kg"].run.return_value = {
+            "success": True,
+            "rows": 2,
+            "data": [{"order_id": 1}, {"order_id": 2}],
+            "query_type": "customer_orders",
+            "template_id": "customer_orders",
+        }
+        state = {**make_state("x"), "routing_decision": _decision(["kg"], with_kg_template=True)}
+        out = node.run(state)
+        assert out["kg_result"]["rows"] == 2
+        assert out["kg_result"]["records"] == [{"order_id": 1}, {"order_id": 2}]
+        assert out["kg_result"]["template_id"] == "customer_orders"
+
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

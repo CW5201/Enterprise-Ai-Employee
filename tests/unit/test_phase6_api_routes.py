@@ -247,3 +247,28 @@ def test_empty_answer_is_never_reportable() -> None:
 
     assert not should_record_report(status="verified", answer="")
     assert not should_record_report(status="verified", answer="   \n ")
+
+
+@pytest.mark.unit
+def test_graph_display_name_uses_the_label_business_key() -> None:
+    """Order nodes also carry ``customer_id``; the label must win."""
+    from src.api.routes.graph import _display_name, _entity_id
+
+    class _Node:
+        def __init__(self, label: str, props: dict) -> None:
+            self.labels = {label}
+            self._props = props
+
+        def keys(self):
+            return self._props.keys()
+
+        def __getitem__(self, key):
+            return self._props[key]
+
+    order = _Node("Order", {"order_id": 50756, "customer_id": 29484})
+    assert _display_name(order) == "Order #50756"
+    assert _entity_id(order) == "50756"
+
+    customer = _Node("Customer", {"customer_id": 29484, "name": "Gustavo Achong"})
+    assert _display_name(customer) == "Gustavo Achong"
+    assert _entity_id(customer) == "29484"

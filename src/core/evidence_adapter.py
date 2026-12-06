@@ -26,6 +26,7 @@ the collection node, not here.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from src.core.verification_types import Evidence, normalize_source_type
@@ -167,12 +168,24 @@ def adapt_kg(result: dict[str, Any], *, evidence_id: str = "") -> Evidence:
         "result_ref": f"kg:{template_id}",
         "rows": len(records) if ok else 0,
     }
-    content = f"KG[{template_id}]: {len(records)} record(s)" if ok else f"KG[{template_id}]: failed"
+    if ok:
+        # The verifier prompt consumes ``content`` (not ``structured_value``),
+        # so a bare row count made every concrete KG claim unsupported.  Embed
+        # a bounded JSON preview of the actual records in the evidence body.
+        preview = records[:30]
+        body = json.dumps(preview, ensure_ascii=False, default=str)
+        if len(records) > len(preview):
+            body += f" ... (+{len(records) - len(preview)} more records)"
+        content = (
+            f"KG[{template_id}]: {len(records)} record(s) from Neo4j\n{body}"
+        )
+    else:
+        content = f"KG[{template_id}]: failed"
     return Evidence(
         evidence_id=evidence_id or f"ev-kg-{template_id}",
         source_type=normalize_source_type("kg"),
         source_ref=f"kg:{template_id}",
-        content=content[:500],
+        content=content[:8000],
         provenance=provenance,
         structured_value=structured_value,
         metadata={"source": result.get("source", "neo4j")},

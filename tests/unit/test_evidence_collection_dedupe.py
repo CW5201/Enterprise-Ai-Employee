@@ -108,6 +108,38 @@ class TestCollectEvidenceDedup:
         assert len(out) == 1
         assert out[0].source_type == "sql"
 
+    def test_kg_records_are_used_instead_of_the_integer_row_count(self) -> None:
+        """``rows`` is a count; passing it as the record list crashed on len()."""
+        state = {
+            "tool_results": [{
+                "tool": "kg", "success": True, "step": 1,
+                "data": {
+                    "rows": 2,
+                    "query_type": "customer_orders",
+                    "records": [{"order_id": 1}, {"order_id": 2}],
+                },
+            }],
+            "evidence": [],
+        }
+        out = collect_evidence(state)  # type: ignore[arg-type]
+        kg = [e for e in out if e.source_type == "kg"]
+        assert len(kg) == 1
+        assert "order_id" in kg[0].content
+        assert kg[0].structured_value == [{"order_id": 1}, {"order_id": 2}]
+
+    def test_kg_legacy_integer_rows_is_ignored_without_crashing(self) -> None:
+        state = {
+            "tool_results": [{
+                "tool": "kg", "success": True, "step": 1,
+                "data": {"rows": 2, "query_type": "customer_orders"},
+            }],
+            "evidence": [],
+        }
+        out = collect_evidence(state)  # type: ignore[arg-type]
+        kg = [e for e in out if e.source_type == "kg"]
+        assert len(kg) == 1
+        assert "0 record(s)" in kg[0].content
+
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

@@ -148,6 +148,10 @@ class AgentState(TypedDict, total=False):
     errors: Annotated[list[ErrorRecord], _append]
     sql: str
     sql_result: SQLResultPayload | None
+    # KG execution result lifted by the multi-tool orchestrator, so the answer
+    # node can turn graph records into prose (same contract as sql_result /
+    # retrieved_context).  Shape: {template_id, query_type, rows, records}.
+    kg_result: dict[str, Any]
 
     # --- retrieval -------------------------------------------------------------
     retrieved_context: Annotated[list[RetrievedChunk], _append]
@@ -231,6 +235,7 @@ def make_state(user_query: str, *, request_id: str | None = None) -> AgentState:
         "errors": [],
         "sql": "",
         "sql_result": None,
+        "kg_result": {},
         "retrieved_context": [],
         "evidence": [],
         "claims": [],

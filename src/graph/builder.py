@@ -105,10 +105,18 @@ def build_graph(
     # Phase 4 tail (shared by both base wirings)
     if phase4:
         embedder = None
-        try:
-            embedder = create_embedder()
-        except Exception:  # noqa: BLE001 - embedding unavailable: lexical fallback
-            embedder = None
+        if backend == "fake":
+            # Test mode: never touch the real BGE-M3 model (or attempt a
+            # HuggingFace download).  The deterministic hash embedder keeps
+            # the verification path hermetic, matching the fake vector store.
+            from src.core.embedder import HashEmbedder
+
+            embedder = HashEmbedder()
+        else:
+            try:
+                embedder = create_embedder()
+            except Exception:  # noqa: BLE001 - embedding unavailable: lexical fallback
+                embedder = None
         claim_node = ClaimExtractionNode(llm=llm)
         evidence_node = EvidenceCollectionNode()
         verification_node = VerificationNode(llm=llm, embedder=embedder)

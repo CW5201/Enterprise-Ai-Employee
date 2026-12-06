@@ -35,12 +35,14 @@ class AnswerGenerationNode:
         intent = str(state.get("intent", ""))
         route = str(state.get("route", ""))
         sql_result = state.get("sql_result")
+        kg_result: dict[str, Any] = dict(state.get("kg_result") or {})
         retrieved: list[RetrievedChunk | dict[str, Any]] = list(state.get("retrieved_context") or [])
         errors: list[ErrorRecord] = list(state.get("errors") or [])
 
         has_sql = sql_result is not None
+        has_kg = bool(kg_result)
         has_rag = bool(retrieved)
-        if not has_sql and not has_rag:
+        if not has_sql and not has_rag and not has_kg:
             # honest empty-evidence answer (no guessing).  No new errors are
             # raised here, and ``errors`` is an append channel: returning the
             # list read from state would double every earlier error record.
@@ -53,6 +55,7 @@ class AnswerGenerationNode:
         user = (
             f"用户问题: {question}\n意图: {intent}\n路由: {route}\n\n"
             f"== 数据查询结果 (SQL) ==\n{_render_sql_block(sql_result)}\n\n"
+            f"== 知识图谱查询结果 (KG) ==\n{_render_kg_block(kg_result)}\n\n"
             f"== 知识库检索结果 (RAG, 只能引用这些内容) ==\n{_render_rag_block(retrieved)}\n\n"
             "请按系统要求作答。"
         )
@@ -62,7 +65,7 @@ class AnswerGenerationNode:
             status = "completed"
             new_errors: list[ErrorRecord] = []
         except LLMError as exc:
-            answer = _fallback_answer(question, intent, route, sql_result, retrieved)
+            answer = _fallback_answer(question, intent, route, sql_result, retrieved, kg_result)
             status = "completed_fallback"
             new_errors = [ErrorRecord(stage="answer_generation", message=exc.message)]
 
@@ -112,6 +115,27 @@ def _render_sql_block(sql_result: Any) -> str:
     return f"{head}\n{body}"
 
 
+def _render_kg_block(kg_result: dict[str, Any]) -> str:
+    """Render KG records conservatively from the lifted execution result."""
+    if not kg_result:
+        return "(无知识图谱查询结果)"
+    records = kg_result.get("records")
+    if not isinstance(records, list):
+        records = []
+    template = kg_result.get("template_id") or kg_result.get("query_type") or "kg"
+    total = kg_result.get("rows")
+    if total in (None, ""):
+        total = len(records)
+    if not records:
+        return f"KG 模板 {template} 执行成功，返回 {total} 条记录（未包含记录明细）。"
+    preview = records[:20]
+    body = "\n".join(
+        json.dumps(r, ensure_ascii=False, default=str) for r in preview
+    )
+    omitted = "" if len(records) <= len(preview) else f"\n... (仅展示前 {len(preview)} 条，共 {len(records)} 条)"
+    return f"KG 模板 {template} 返回 {total} 条记录（来源 Neo4j）：\n{body}{omitted}"
+
+
 def _render_rag_block(chunks: list[Any]) -> str:
     if not chunks:
         return "(无知识库检索结果)"
@@ -155,21 +179,24 @@ def _no_evidence_answer(question: str, route: str, errors: list[ErrorRecord]) ->
 
 
 def _fallback_answer(
-    question: str, intent: str, route: str, sql_result: Any, chunks: list[Any]
+    question: str, intent: str, route: str, sql_result: Any, chunks: list[Any],
+    kg_result: dict[str, Any] | None = None,
 ) -> str:
     parts: list[str] = ["（LLM 不可用，以下为基于真实证据的结构化结果，非模型生成）"]
     if sql_result is not None:
         parts.append("## 数据结论（来自 DuckDB 真实查询）\n" + _render_sql_block(sql_result))
+    if kg_result:
+        parts.append("## 图谱结论（来自 Neo4j 真实查询）\n" + _render_kg_block(kg_result))
     if chunks:
         parts.append("## 知识结论（来自知识库，含来源）\n" + _render_rag_block(chunks))
-    if sql_result is None and not chunks:
+    if sql_result is None and not chunks and not kg_result:
         parts.append("本任务未能产生数据或知识证据，无法给出有依据的结论。")
     return "\n\n".join(parts)
 
 
 _SYSTEM_PROMPT = """你是企业 AI 数字员工的答案生成模块。
 规则：
-1. 只基于提供的【数据查询结果】与【知识库检索结果】作答，绝不编造数据或文档。
+1. 只基于提供的【数据查询结果】【知识图谱查询结果】与【知识库检索结果】作答，绝不编造数据或文档。
 2. 数据结论只能来自 SQL 结果；知识结论必须逐条标注来源，例如"根据《差旅报销制度》的相关规定……"，
    并引用 chunk_id。
 3. 将"数据"与"知识"两类结论分小节展示，清晰区分。
