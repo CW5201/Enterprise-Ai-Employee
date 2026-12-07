@@ -127,18 +127,19 @@ class AgentState(TypedDict, total=False):
     conversation: Annotated[list[dict[str, str]], _append]
 
     # --- intent understanding ----------------------------------------------
-    intent: str  # data_query | knowledge_query | complex_analysis | clarification
+    intent: str  # data_query | knowledge_query | relationship_query | complex_analysis | clarification
     confidence: float
     entities: Annotated[list[dict[str, Any]], _append]
     plan: str  # short human-readable execution plan (router-owned)
 
     # --- routing -------------------------------------------------------------
-    route: str  # sql | rag | sql_rag | clarification
+    route: str  # sql | rag | kg | analysis | multi_tool | sql_rag | clarification
     route_confidence: float
     # Phase 3 Task-Adaptive Routing: structured decision + full audit trace.
     # routing_decision: RoutingDecision.model_dump();
     # routing_trace: {task_profile, candidates, selected_tools, route_type,
-    #                 reason, confidence, timestamp, latency_ms} — no secrets.
+    #                 reason, confidence, kg_plans, timestamp, latency_ms}
+    #                 — no secrets.
     routing_decision: dict[str, Any]
     routing_trace: dict[str, Any]
     tools_selected: Annotated[list[str], _append]

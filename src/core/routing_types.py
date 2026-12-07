@@ -129,6 +129,14 @@ class ExecutionStep(BaseModel):
     tool: ToolName
     purpose: str = ""
     depends_on: list[int] = Field(default_factory=list)
+    # Optional, tool-specific invocation data (Phase 0.6).
+    #
+    # KG steps carry the *validated* read-only template id and its bound
+    # parameters; analysis steps may carry an operation.  Both default to
+    # empty so every existing SQL / RAG / Analysis plan keeps its exact
+    # shape and behaviour.
+    template_id: str = ""
+    parameters: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("tool")
     @classmethod

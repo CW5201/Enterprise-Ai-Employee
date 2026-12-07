@@ -174,7 +174,13 @@ class _OfflineBackend(_BaseBackend):
         lowered = user.lower()
         payload: dict[str, Any]
         if "intent" in system.lower() or "intentresult" in system.lower():
-            if ("结合" in user and ("数据" in user or "查询" in user)) or "以及" in user:
+            if any(k in user for k in (
+                "下过哪些订单", "有哪些订单", "购买过", "发货了哪些", "属于哪个",
+                "订单关联", "客户关联", "产品关联", "供应商关联", "关联路径",
+                "图谱核对", "用图谱", "上下游", "多跳",
+            )):
+                intent = "relationship_query"
+            elif ("结合" in user and ("数据" in user or "查询" in user)) or "以及" in user:
                 intent = "complex_analysis"
             elif any(k in lowered for k in ("查询", "统计", "多少", "金额", "订单", "客户", "销售额", "营收")):
                 intent = "data_query"

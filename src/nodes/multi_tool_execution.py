@@ -24,6 +24,7 @@ implementations and does not reimplement any of them.
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any, cast
 
@@ -78,14 +79,100 @@ def _evidence_ref(payload: dict[str, Any]) -> str | None:
     return f"{tool}:step{payload.get('step')}" if payload.get("step") is not None else tool
 
 
-def _call_input(tool: str, step_id: int, depends: list[int], state: AgentState) -> dict[str, Any]:
+def _call_input(
+    tool: str,
+    step_id: int,
+    depends: list[int],
+    state: AgentState,
+    step: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """The parameters that identify one step invocation."""
     payload: dict[str, Any] = {"step": step_id, "depends_on": list(depends)}
     if tool == "sql" and state.get("sql"):
         payload["sql"] = str(state.get("sql"))
     if tool == "rag":
         payload["query"] = str(state.get("user_query") or "")
+    if tool == "kg" and step is not None:
+        payload["template_id"] = str(step.get("template_id") or "")
+        payload["parameters"] = dict(step.get("parameters") or {})
     return payload
+
+
+class _KGParameterBindingError(ValueError):
+    """A ``$from_step`` parameter could not be resolved safely."""
+
+
+def _collect_field_values(value: Any, field_name: str) -> list[Any]:
+    """Collect every value of *field_name* in nested KG records, deduped."""
+    found: list[Any] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, child in node.items():
+                if key == field_name and child is not None:
+                    found.append(child)
+                else:
+                    walk(child)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(value)
+    unique: list[Any] = []
+    for item in found:
+        if item not in unique:
+            unique.append(item)
+    return unique
+
+
+def _resolve_kg_parameters(
+    raw: dict[str, Any], working_results: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Resolve bounded ``$from_step`` bindings against earlier KG records."""
+    resolved: dict[str, Any] = {}
+    for name, value in raw.items():
+        if not (isinstance(value, dict) and "$from_step" in value):
+            resolved[name] = value
+            continue
+        try:
+            source_step = int(value.get("$from_step"))
+        except (TypeError, ValueError) as exc:
+            raise _KGParameterBindingError(
+                f"parameter {name!r}: $from_step must be an integer"
+            ) from exc
+        field_name = str(value.get("field") or "")
+        if not field_name:
+            raise _KGParameterBindingError(
+                f"parameter {name!r}: $from_step binding requires a field"
+            )
+        upstream = next(
+            (
+                payload for payload in working_results
+                if int(payload.get("step", -1)) == source_step
+            ),
+            None,
+        )
+        if upstream is None:
+            raise _KGParameterBindingError(
+                f"parameter {name!r}: upstream step {source_step} did not run"
+            )
+        if not upstream.get("success"):
+            raise _KGParameterBindingError(
+                f"parameter {name!r}: upstream step {source_step} failed"
+            )
+        records = (upstream.get("data") or {}).get("records") or []
+        values = _collect_field_values(records, field_name)
+        if not values:
+            raise _KGParameterBindingError(
+                f"parameter {name!r}: upstream returned no {field_name!r}"
+            )
+        if len(values) > 1:
+            raise _KGParameterBindingError(
+                f"parameter {name!r}: upstream {field_name!r} is ambiguous "
+                f"({len(values)} distinct values)"
+            )
+        resolved[name] = values[0]
+    return resolved
 
 
 def _sql_failure_reason(out: dict[str, Any]) -> str:
@@ -172,7 +259,8 @@ class MultiToolExecutionNode:
                 # every invocation is recorded in the tool ledger, including
                 # the ones that never ran (state.py contract / ARCHITECTURE §4)
                 tool_calls.append(ToolCallRecord(
-                    tool=tool, ok=False, input=_call_input(tool, step_id, depends, state),
+                    tool=tool, ok=False,
+                    input=_call_input(tool, step_id, depends, state, step),
                     error="skipped_upstream_failed", evidence_ref=None,
                     duration_ms=0.0, audit_id=audit_id,
                 ))
@@ -195,7 +283,7 @@ class MultiToolExecutionNode:
             tool_calls.append(ToolCallRecord(
                 tool=tool,
                 ok=ok,
-                input=_call_input(tool, step_id, depends, state),
+                input=_call_input(tool, step_id, depends, state, step),
                 error=None if ok else str(payload.get("error") or "failed"),
                 evidence_ref=_evidence_ref(payload),
                 duration_ms=float(payload.get("latency_ms") or 0.0),
@@ -325,14 +413,55 @@ class MultiToolExecutionNode:
                 "error": "skipped_no_template: no kg template_id in the execution step",
                 "error_details": {}, "data": {}, "evidence": [],
             }
+
+        raw_parameters = dict(step.get("parameters") or {})
+        working = list(
+            state.get("_working_tool_results") or state.get("tool_results") or []
+        )
+        try:
+            parameters = _resolve_kg_parameters(raw_parameters, working)
+        except _KGParameterBindingError as exc:
+            return {
+                "tool": "kg", "success": False,
+                "error": f"unresolved_binding: {exc}",
+                "error_details": {
+                    "code": "unresolved_binding",
+                    "template_id": template,
+                    "parameters": raw_parameters,
+                },
+                "data": {
+                    "template_id": template,
+                    "parameters": raw_parameters,
+                },
+                "evidence": [],
+            }
+
+        own_tool = self._kg_tool is None
         kg = self._kg_tool or KGTool()
         try:
-            res = kg.run(template_id=template, parameters=step.get("parameters") or {})
+            if template == "relationship_exists":
+                # The one dynamic template: its labels come from the step
+                # (never from model-generated Cypher) and are validated by
+                # ``KGTool.query_relation_exists`` before execution.
+                res = kg.query_relation_exists(**parameters)
+            else:
+                res = kg.run(template_id=template, parameters=parameters)
+        except TypeError as exc:
+            return {
+                "tool": "kg", "success": False,
+                "error": f"invalid_kg_parameters: {exc}",
+                "error_details": {"code": "invalid_kg_parameters"},
+                "data": {"template_id": template, "parameters": parameters},
+                "evidence": [],
+            }
         except Exception as exc:  # noqa: BLE001
             return {"tool": "kg", "success": False, "error": f"kg failure: {exc}",
                     "error_details": {}, "data": {}, "evidence": []}
         finally:
-            kg.close()
+            # Never close a tool injected by the caller (tests / long-lived
+            # app wiring); only close the one this executor created.
+            if own_tool:
+                kg.close()
         ok = bool(res.get("success"))
         # ``KGTool.run`` returns ``data`` (the record list) and ``rows`` (a
         # row *count*).  Keep both: ``rows`` is part of the public envelope
@@ -342,6 +471,32 @@ class MultiToolExecutionNode:
         records = res.get("data")
         if not isinstance(records, list):
             records = []
+        kg_evidence: list[EvidenceItem] = []
+        if ok:
+            # The SSE / chat / report layers read the legacy ``evidence``
+            # channel; Phase 4 reads both it and ``tool_results``.  Without
+            # this item a KG-only run executed correctly but exposed an empty
+            # evidence panel.  The source_ref matches the Phase 4 adapter so
+            # the collection node dedupes the two views.
+            preview = json.dumps(records[:3], ensure_ascii=False, default=str)
+            kg_evidence.append(EvidenceItem(
+                evidence_id=f"ev-{state.get('request_id', 'req')}-kg-{template}",
+                source_type="kg",
+                source_ref=f"kg:{template}",
+                content=(
+                    f"KG[{template}] params="
+                    f"{json.dumps(parameters, ensure_ascii=False, default=str)} "
+                    f"rows={len(records)}\n{preview}"
+                )[:8000],
+                payload={
+                    "template_id": template,
+                    "query_type": res.get("query_type"),
+                    "parameters": raw_parameters,
+                    "resolved_parameters": parameters,
+                    "row_count": len(records),
+                },
+                metadata={"source": "neo4j"},
+            ))
         return {
             "tool": "kg",
             "success": ok,
@@ -350,10 +505,15 @@ class MultiToolExecutionNode:
                 "records": records,
                 "query_type": res.get("query_type"),
                 "template_id": template,
+                "template_name": res.get("template_name", ""),
+                # Raw parameters keep the trace inspectable; resolved ones
+                # are what actually reached the read-only template.
+                "parameters": raw_parameters,
+                "resolved_parameters": parameters,
             },
             "error": None if ok else (res.get("error") or {}).get("code"),
             "error_details": (res.get("error") or {}),
-            "evidence": [],
+            "evidence": kg_evidence,
         }
 
     def _run_analysis(self, state: AgentState, step: dict[str, Any]) -> dict[str, Any]:

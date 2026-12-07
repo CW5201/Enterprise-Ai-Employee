@@ -123,17 +123,21 @@ def _render_kg_block(kg_result: dict[str, Any]) -> str:
     if not isinstance(records, list):
         records = []
     template = kg_result.get("template_id") or kg_result.get("query_type") or "kg"
+    parameters = kg_result.get("resolved_parameters") or kg_result.get("parameters") or {}
+    param_text = ""
+    if isinstance(parameters, dict) and parameters:
+        param_text = " 参数=" + json.dumps(parameters, ensure_ascii=False, default=str)[:300]
     total = kg_result.get("rows")
     if total in (None, ""):
         total = len(records)
     if not records:
-        return f"KG 模板 {template} 执行成功，返回 {total} 条记录（未包含记录明细）。"
+        return f"KG 模板 {template}{param_text} 执行成功，返回 {total} 条记录（未包含记录明细）。"
     preview = records[:20]
     body = "\n".join(
         json.dumps(r, ensure_ascii=False, default=str) for r in preview
     )
     omitted = "" if len(records) <= len(preview) else f"\n... (仅展示前 {len(preview)} 条，共 {len(records)} 条)"
-    return f"KG 模板 {template} 返回 {total} 条记录（来源 Neo4j）：\n{body}{omitted}"
+    return f"KG 模板 {template}{param_text} 返回 {total} 条记录（来源 Neo4j）：\n{body}{omitted}"
 
 
 def _render_rag_block(chunks: list[Any]) -> str:

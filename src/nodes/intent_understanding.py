@@ -31,9 +31,21 @@ from src.core.state import AgentState, ErrorRecord
 # Structured schema
 # ---------------------------------------------------------------------------
 
-IntentLabel = Literal["data_query", "knowledge_query", "complex_analysis", "clarification"]
+IntentLabel = Literal[
+    "data_query",
+    "knowledge_query",
+    "relationship_query",
+    "complex_analysis",
+    "clarification",
+]
 
-INTENTS: tuple[str, ...] = ("data_query", "knowledge_query", "complex_analysis", "clarification")
+INTENTS: tuple[str, ...] = (
+    "data_query",
+    "knowledge_query",
+    "relationship_query",
+    "complex_analysis",
+    "clarification",
+)
 
 
 class IntentResult(BaseModel):
@@ -99,9 +111,57 @@ _COMPLEX_MARKERS = [
     "并结合", "以及", "综合", "同时", "交叉", "对比", "结合相关", "解释结果",
 ]
 
+# High-precision relationship signals (Phase 0.6).
+#
+# These patterns describe *entity traversal*, not merely entity mentions.
+# A bare "客户" / "订单" / "供应链" must NOT turn a statistics or policy
+# question into a KG query: "统计客户订单数量", "供应商 ID 1 的完整名称" and
+# "供应链预警制度" all stay on their existing SQL/RAG lanes.  Each pattern
+# below requires two entities or an explicit relational verb.
+_RELATIONSHIP_PATTERNS: tuple[str, ...] = (
+    r"下过(?:哪些|什么)订单",
+    r"有哪些订单",
+    r"订单(?:编号|列表)",
+    r"订单.{0,12}(?:包含|包括|发货了?|关联)(?:哪些|什么)?\s*(?:库存)?(?:商品|产品)",
+    r"发票.{0,16}(?:哪些|什么)?\s*供应商",
+    r"发票.{0,16}(?:商品|产品|行项目)",
+    r"客户.{0,12}(?:发票|供应商)",
+    r"(?:哪些)?客户.{0,8}(?:购买|买).{0,8}供应商",
+    r"供应商.{0,12}(?:客户|送货城市|城市)",
+    r"(?:商品|库存商品|产品).{0,12}(?:供应商|供货)",
+    r"供应商.{0,16}(?:供应|提供|供货).{0,12}(?:产品|商品|库存商品|物料)",
+    r"订单.{0,12}(?:发票)",
+    r"订单.{0,16}(?:属于哪个|哪个客户|归属)",
+    r"(?:客户|供应商|订单|发票|库存商品|商品|产品)\s*(?:ID|id|编号)?\s*\d+"
+    r"\s*的\s*(?:名称|名字|详细信息|资料|信息)\s*(?:是什么|是啥|是多少|叫什么)",
+    r"(?:属于哪个|属于哪一).{0,12}(?:类别|组)",
+    r"(?:订单|客户|产品|供应商)关联",
+    r"关联路径",
+    r"图谱核对|用图谱|图谱查询",
+    r"上下游|多跳",
+    r"(?:客户|订单|供应商|发票|商品|库存商品|产品).{0,6}(?:与|和|跟)"
+    r".{0,8}(?:客户|订单|供应商|发票|商品|库存商品|产品).{0,6}(?:关系|关联|路径)",
+)
+_RELATIONSHIP_RE = re.compile("|".join(f"(?:{p})" for p in _RELATIONSHIP_PATTERNS))
+
+# Entity + numeric id mentions, kept as intent entities for routing traces.
+_ID_ENTITY_RE = re.compile(
+    r"(客户|供应商|订单|发票|库存商品|商品)\s*(?:ID|id|编号)?\s*([0-9]+)"
+)
+
 
 def _contains_any(text: str, keywords: list[str]) -> bool:
     return any(k in text.lower() for k in keywords)
+
+
+def has_relationship_signal(query: str) -> bool:
+    """True when *query* asks for an entity relationship / traversal.
+
+    Deliberately narrow: the rule lane only fires on phrasings that map to a
+    real KG traversal.  Everything else falls through to the LLM lane (or the
+    existing data / knowledge rules), so plain statistics never become KG.
+    """
+    return bool(_RELATIONSHIP_RE.search(query))
 
 
 def _extract_data_entities(query: str) -> list[str]:
@@ -111,6 +171,8 @@ def _extract_data_entities(query: str) -> list[str]:
         entities.append(f"top_n:{top_match.group(1)}")
     for name in re.findall(r"['‘’]([^’‘']{1,40})['‘’]", query):
         entities.append(name)
+    for label, value in _ID_ENTITY_RE.findall(query):
+        entities.append(f"id:{label}:{value}")
     return entities
 
 
@@ -120,6 +182,7 @@ def classify_by_rules(query: str) -> tuple[str, float, list[str], str] | None:
     A rule fires only when the signal is strong enough to skip the LLM:
     - ambiguity patterns present    -> clarification
     - complex markers + data terms  -> complex_analysis
+    - a traversal phrasing          -> relationship_query
     - data terms only               -> data_query
     - policy terms only             -> knowledge_query
     Anything ambiguous returns None (LLM lane).
@@ -139,9 +202,17 @@ def classify_by_rules(query: str) -> tuple[str, float, list[str], str] | None:
     has_complex = _contains_any(query, _COMPLEX_MARKERS)
     has_data = _contains_any(query, _DATA_KEYWORDS)
     has_knowledge = _contains_any(query, _KNOWLEDGE_KEYWORDS)
+    has_relationship = has_relationship_signal(query)
 
     if has_complex and has_data:
         return "complex_analysis", 0.95, _extract_data_entities(query), "rule: 数据查询 + 结合文档解释"
+    if has_relationship:
+        return (
+            "relationship_query",
+            0.9,
+            _extract_data_entities(query),
+            "rule: 实体关系/图谱遍历问法",
+        )
     if has_data and not has_knowledge:
         return "data_query", 0.95, _extract_data_entities(query), "rule: 数据查询关键词"
     if has_knowledge and not has_data:
@@ -157,11 +228,14 @@ _SYSTEM_PROMPT = """你是企业 AI 数字员工的意图理解模块。
 将用户问题分类到以下意图之一，并抽取关键实体：
 - data_query: 针对结构化业务数据的查询/统计（订单、金额、客户、库存…）
 - knowledge_query: 企业制度、政策、流程、规范类文档问答
+- relationship_query: 实体关系/图谱遍历（客户-订单、订单-商品、商品-供应商、多跳关系、上下游）
 - complex_analysis: 需要同时使用数据查询和业务文档解释的复合任务
 - clarification: 问题模糊、缺关键信息或超出企业任务范围
 
 返回 JSON: {{"intent": str, "confidence": 0~1, "entities": [str], "reason": str}}
-意图必须是上述四个取值之一，不得返回其他值。"""
+意图必须是上述五个取值之一，不得返回其他值。
+普通统计/排名问题即使提到客户、订单等实体，也应归为 data_query；只有确实要求
+沿实体关系查询时才归为 relationship_query。"""
 
 
 def _llm_classify(query: str, llm: LLMClient) -> IntentResult:
@@ -210,4 +284,10 @@ class IntentUnderstandingNode:
         }
 
 
-__all__ = ["IntentResult", "INTENTS", "IntentUnderstandingNode", "classify_by_rules"]
+__all__ = [
+    "IntentResult",
+    "INTENTS",
+    "IntentUnderstandingNode",
+    "classify_by_rules",
+    "has_relationship_signal",
+]

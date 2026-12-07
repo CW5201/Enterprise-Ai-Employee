@@ -37,18 +37,23 @@ candidates, selected tools, reason, timestamp, latency — never secrets).
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from src.core.exceptions import LLMError
+from src.core.kg_planner import KGPlan, KGPlanningResult, KGQueryPlanner
 from src.core.llm_client import LLMClient
 from src.core.observability import observe
 from src.core.routing_rules import RoutingPolicy, generate_candidates
 from src.core.routing_rules import decide as _decide_rule
-from src.core.routing_types import RoutingDecision, TaskProfile
+from src.core.routing_types import ExecutionStep, RoutingDecision, TaskProfile
 from src.core.state import AgentState, ErrorRecord
+from src.nodes.intent_understanding import has_relationship_signal
+
+logger = logging.getLogger("eae.task_router")
 
 
 class RoutingDecisionError(Exception):
@@ -122,6 +127,10 @@ _TASK_PROFILE_SYSTEM = """你是企业 AI 数字员工的任务特征分析模�
 _RULE_LANE: dict[str, dict[str, Any]] = {
     "knowledge_query": {"task_type": "knowledge_lookup", "requires_unstructured_knowledge": True},
     "data_query": {"task_type": "structured_lookup", "requires_structured_data": True},
+    "relationship_query": {
+        "task_type": "relationship_query",
+        "requires_relationship_reasoning": True,
+    },
     "complex_analysis": {
         "task_type": "multi_source_analysis",
         "requires_structured_data": True,
@@ -139,6 +148,15 @@ _RULE_LANE: dict[str, dict[str, Any]] = {
 }
 
 
+_KNOWLEDGE_HINTS = (
+    "制度", "政策", "规定", "流程", "规范", "文档", "手册", "标准",
+)
+_DATA_ANALYSIS_HINTS = (
+    "销售额", "营收", "利润", "金额", "平均", "增长率", "占比", "排名",
+    "趋势", "统计", "汇总", "合计", "总额",
+)
+
+
 class TaskRouterNode:
     """Dynamic Task-Adaptive Router (replaces Phase 1 SupervisorRouterNode
     when constructed via ``build_graph(phase3=True)``)."""
@@ -148,9 +166,11 @@ class TaskRouterNode:
         llm: LLMClient | None = None,
         policy: RoutingPolicy | None = None,
         min_confidence: float | None = None,
+        kg_planner: KGQueryPlanner | None = None,
     ) -> None:
         self._llm = llm or LLMClient()
         self._policy = policy or RoutingPolicy.load()
+        self._kg_planner = kg_planner or KGQueryPlanner(llm=self._llm)
         self._min_confidence = (
             min_confidence if min_confidence is not None
             else float(self._policy.__dict__.get("clarification_max_ambiguity", 0.6))
@@ -169,6 +189,7 @@ class TaskRouterNode:
 
         # 1. Task profile: rule lane first, LLM lane for the rest.
         profile = self._build_profile(task_id, query, intent, intent_conf, errors)
+        profile = self._augment_relationship_profile(profile, query, intent)
 
         # 2. Candidates + decision (rule engine; validated models only).
         candidates = generate_candidates(profile, self._policy)
@@ -177,25 +198,23 @@ class TaskRouterNode:
         except RoutingDecisionError:
             # Rejected decision: route to clarification explicitly.  No
             # silent fallback to RAG — the trace records the rejection.
-            decision = RoutingDecision(
-                route_type="clarification",
-                tools=[],
-                execution_plan=[],
-                reason="routing decision rejected by validation -> clarification",
+            decision = _clarification_decision(
+                "routing decision rejected by validation -> clarification",
                 confidence=0.0,
-                requires_clarification=True,
             )
+
+        # 2b. KG template planning (Phase 0.6).  A relationship decision only
+        #     becomes executable once a template + bound parameters exist.
+        decision, kg_audit = self._apply_kg_planning(
+            query, intent, intent_conf, profile, decision, errors,
+        )
 
         # 3. Confidence gate: a low-confidence *non-clarification* decision
         #    must be demoted to clarification — no silent guessing.
         if decision.route_type != "clarification" and decision.confidence < self._min_confidence:
-            decision = RoutingDecision(
-                route_type="clarification",
-                tools=[],
-                execution_plan=[],
-                reason=f"low routing confidence {decision.confidence:.2f} < {self._min_confidence}",
+            decision = _clarification_decision(
+                f"low routing confidence {decision.confidence:.2f} < {self._min_confidence}",
                 confidence=decision.confidence,
-                requires_clarification=True,
             )
             errors.append(ErrorRecord(
                 stage="routing", message="confidence gate -> clarification",
@@ -212,9 +231,16 @@ class TaskRouterNode:
             "route_type": decision.route_type,
             "reason": decision.reason,
             "confidence": decision.confidence,
+            "kg_plans": [kg_audit] if kg_audit else [],
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "latency_ms": latency_ms,
         }
+        if kg_audit is not None:
+            logger.info(
+                "routing kg audit: status=%s source=%s route=%s reason=%s",
+                kg_audit.get("status"), kg_audit.get("source"),
+                decision.route_type, kg_audit.get("reason"),
+            )
 
         return {
             "route": decision.route_type,
@@ -256,6 +282,178 @@ class TaskRouterNode:
             errors.append(ErrorRecord(stage="routing", message=f"task profile malformed: {exc}"))
             return TaskProfile(task_id=task_id, task_type="ambiguous_task", ambiguity=1.0)
 
+    def _augment_relationship_profile(
+        self, profile: TaskProfile, query: str, intent: str,
+    ) -> TaskProfile:
+        """Add KG / multi-source capabilities without rewiring non-KG tasks.
+
+        - ``relationship_query`` always wants KG.
+        - ``complex_analysis`` gains KG only when a real traversal signal is
+          present (so existing SQL+RAG analysis is unchanged).
+        - A relationship task that also mentions a policy document or a
+          strong analytics metric becomes a multi-tool task (RAG+KG / SQL+KG).
+        """
+        updates: dict[str, Any] = {}
+        wants_kg = profile.requires_relationship_reasoning
+        if intent == "relationship_query":
+            wants_kg = True
+            updates["requires_relationship_reasoning"] = True
+        if intent == "complex_analysis" and has_relationship_signal(query):
+            wants_kg = True
+            updates.update(
+                requires_relationship_reasoning=True,
+                requires_multi_source=True,
+            )
+        if wants_kg and profile.task_type == "ambiguous_task":
+            updates["task_type"] = "relationship_query"
+        if wants_kg:
+            if any(hint in query for hint in _KNOWLEDGE_HINTS):
+                updates.update(
+                    requires_unstructured_knowledge=True,
+                    requires_multi_source=True,
+                )
+            if any(hint in query for hint in _DATA_ANALYSIS_HINTS):
+                updates.update(
+                    requires_structured_data=True,
+                    requires_multi_source=True,
+                )
+        return profile.model_copy(update=updates) if updates else profile
+
+    def _apply_kg_planning(
+        self,
+        query: str,
+        intent: str,
+        intent_conf: float,
+        profile: TaskProfile,
+        decision: RoutingDecision,
+        errors: list[ErrorRecord],
+    ) -> tuple[RoutingDecision, dict[str, Any] | None]:
+        """Attach a validated read-only KG plan, or degrade honestly.
+
+        Failure policy:
+
+        1. multi-tool decision -> drop KG, keep the other tools;
+        2. low-confidence relationship intent -> fall back to the existing
+           SQL/RAG capability path (never guess a template);
+        3. pure high-confidence KG -> explicit clarification/unsupported.
+        """
+        if decision.route_type == "clarification" or "kg" not in decision.tools:
+            return decision, None
+
+        result: KGPlanningResult = self._kg_planner.plan(query)
+        audit: dict[str, Any] = {
+            "intent": intent,
+            "intent_confidence": intent_conf,
+            "status": result.status,
+            "source": result.source,
+            "reason": result.reason,
+            "error_code": result.error_code,
+            "plan": _plan_audit(result.plan) if result.plan is not None else None,
+        }
+
+        if result.status == "planned" and result.plan is not None:
+            try:
+                planned = _apply_kg_plan(decision, result.plan)
+            except Exception as exc:  # noqa: BLE001 - defensive; must not crash routing
+                audit.update(
+                    status="rejected",
+                    error_code="plan_apply_failed",
+                    reason=f"could not attach KG plan: {exc}",
+                )
+                errors.append(ErrorRecord(
+                    stage="routing",
+                    message=f"KG plan could not be attached: {exc}",
+                    details={"kg_error": "plan_apply_failed"},
+                ))
+            else:
+                audit.update(
+                    status="applied",
+                    route_type=planned.route_type,
+                    tools=list(planned.tools),
+                )
+                logger.info(
+                    "kg plan applied: templates=%s route=%s",
+                    [s.template_id for s in result.plan.steps], planned.route_type,
+                )
+                return planned, audit
+
+        detail = {"kg_error": result.error_code, "kg_status": result.status}
+        other_tools = [tool for tool in decision.tools if tool != "kg"]
+        if other_tools:
+            degraded = _remove_kg(decision)
+            audit.update(
+                status="degraded",
+                route_type=degraded.route_type,
+                tools=list(degraded.tools),
+            )
+            errors.append(ErrorRecord(
+                stage="routing",
+                message=f"KG plan rejected; continuing without KG: {result.reason}",
+                details=detail,
+            ))
+            return degraded, audit
+
+        if intent_conf < 0.8:
+            if intent == "relationship_query":
+                fallback_profile = profile.model_copy(
+                    update={"requires_relationship_reasoning": False}
+                )
+                if not (
+                    fallback_profile.requires_structured_data
+                    or fallback_profile.requires_unstructured_knowledge
+                    or fallback_profile.requires_statistical_analysis
+                ):
+                    fallback_profile = fallback_profile.model_copy(
+                        update={
+                            "requires_structured_data": True,
+                            "task_type": "structured_lookup",
+                        }
+                    )
+                try:
+                    fallback = _decide_validated(fallback_profile, self._policy)
+                except Exception:  # noqa: BLE001 - fall through to clarification
+                    fallback = None
+                if fallback is not None and fallback.route_type != "clarification":
+                    audit.update(
+                        status="fallback",
+                        route_type=fallback.route_type,
+                        tools=list(fallback.tools),
+                    )
+                    errors.append(ErrorRecord(
+                        stage="routing",
+                        message=(
+                            "low-confidence relationship intent had no KG template; "
+                            f"fell back to {fallback.route_type}: {result.reason}"
+                        ),
+                        details=detail,
+                    ))
+                    return fallback, audit
+            # Backwards-compatible routing: an LLM-lane relationship profile
+            # with no rule-generated intent keeps the KG route, but without a
+            # template.  Execution then refuses honestly (never guesses).
+            audit.update(
+                status="no_template",
+                route_type=decision.route_type,
+                tools=list(decision.tools),
+            )
+            errors.append(ErrorRecord(
+                stage="routing",
+                message=f"KG route selected without executable template: {result.reason}",
+                details=detail,
+            ))
+            return decision, audit
+
+        unsupported = _clarification_decision(
+            f"KG template planning failed: {result.reason}", confidence=0.0,
+        )
+        audit.update(status="unsupported", route_type="clarification", tools=[])
+        errors.append(ErrorRecord(
+            stage="routing",
+            message=f"no executable KG template for this relationship question: {result.reason}",
+            details=detail,
+        ))
+        return unsupported, audit
+
     def _decide(self, profile: TaskProfile, errors: list[ErrorRecord]) -> RoutingDecision:
         try:
             return _decide_validated(profile, self._policy)
@@ -278,6 +476,120 @@ def _decide_validated(profile: TaskProfile, policy: RoutingPolicy) -> RoutingDec
     # Re-validate through the model so any policy bug that produced an
     # inconsistent decision surfaces here, not at execution time.
     return RoutingDecision.model_validate(decision.model_dump())
+
+
+def _clarification_decision(reason: str, *, confidence: float) -> RoutingDecision:
+    return RoutingDecision(
+        route_type="clarification",
+        tools=[],
+        execution_plan=[],
+        reason=reason,
+        confidence=confidence,
+        requires_clarification=True,
+    )
+
+
+def _plan_audit(plan: KGPlan) -> list[dict[str, Any]]:
+    return [
+        {
+            "step": index,
+            "template_id": step.template_id,
+            "parameters": dict(step.parameters),
+            "purpose": step.purpose,
+            "depends_on": list(step.depends_on),
+        }
+        for index, step in enumerate(plan.steps, start=1)
+    ]
+
+
+def _apply_kg_plan(decision: RoutingDecision, plan: KGPlan) -> RoutingDecision:
+    """Expand a validated KG plan into the execution plan.
+
+    The KG step is replaced by one or two KG steps (two only for a bounded
+    name -> id lookup).  Steps after it are renumbered and their
+    ``depends_on`` references remapped to the *last* replacement step.
+    """
+    mapping: dict[int, list[int]] = {}
+    rebuilt: list[ExecutionStep] = []
+    next_step = 1
+    expanded = False
+
+    for old in sorted(decision.execution_plan, key=lambda s: s.step):
+        old_deps = [mapping[dep][-1] for dep in old.depends_on if dep in mapping]
+        if old.tool == "kg" and not expanded:
+            expanded = True
+            replacement_ids: list[int] = []
+            for index, plan_step in enumerate(plan.steps):
+                deps = old_deps if index == 0 else [next_step - 1]
+                rebuilt.append(ExecutionStep(
+                    step=next_step,
+                    tool="kg",
+                    purpose=plan_step.purpose or old.purpose,
+                    depends_on=list(deps),
+                    template_id=plan_step.template_id,
+                    parameters=dict(plan_step.parameters),
+                ))
+                replacement_ids.append(next_step)
+                next_step += 1
+            mapping[old.step] = replacement_ids
+        else:
+            rebuilt.append(ExecutionStep(
+                step=next_step,
+                tool=old.tool,
+                purpose=old.purpose,
+                depends_on=old_deps,
+                template_id=old.template_id,
+                parameters=dict(old.parameters),
+            ))
+            mapping[old.step] = [next_step]
+            next_step += 1
+
+    if not expanded:
+        raise ValueError("decision declares the kg tool but has no kg execution step")
+    route = decision.route_type
+    if route != "multi_tool" and len(decision.tools) == 1:
+        route = "kg"
+    templates = ", ".join(step.template_id for step in plan.steps)
+    return RoutingDecision(
+        route_type=route,  # type: ignore[arg-type]
+        tools=list(decision.tools),
+        execution_plan=rebuilt,
+        reason=f"{decision.reason}; KG plan: {templates}",
+        confidence=decision.confidence,
+    )
+
+
+def _remove_kg(decision: RoutingDecision) -> RoutingDecision:
+    """Drop KG from a multi-tool decision, keeping the other tools intact."""
+    tools = [tool for tool in decision.tools if tool != "kg"]
+    originals = [step for step in decision.execution_plan if step.tool != "kg"]
+    if not tools or not originals:
+        return _clarification_decision(
+            "KG plan unavailable and no fallback tool remained", confidence=0.0,
+        )
+    mapping: dict[int, list[int]] = {}
+    rebuilt: list[ExecutionStep] = []
+    next_step = 1
+    for old in sorted(originals, key=lambda s: s.step):
+        deps = [mapping[dep][-1] for dep in old.depends_on if dep in mapping]
+        rebuilt.append(ExecutionStep(
+            step=next_step,
+            tool=old.tool,
+            purpose=old.purpose,
+            depends_on=deps,
+            template_id=old.template_id,
+            parameters=dict(old.parameters),
+        ))
+        mapping[old.step] = [next_step]
+        next_step += 1
+    route = tools[0] if len(tools) == 1 else "multi_tool"
+    return RoutingDecision(
+        route_type=route,  # type: ignore[arg-type]
+        tools=tools,
+        execution_plan=rebuilt,
+        reason=f"{decision.reason}; KG step dropped after planning failure",
+        confidence=decision.confidence,
+    )
 
 
 def _plan_to_text(decision: RoutingDecision) -> str:

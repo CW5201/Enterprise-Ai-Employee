@@ -101,6 +101,8 @@ def collect_evidence(state: AgentState) -> list[Evidence]:
                 "data": records,
                 "template_id": data.get("template_id") or data.get("query_type") or "",
                 "query_type": data.get("query_type") or data.get("template_id") or "",
+                "parameters": data.get("parameters") or {},
+                "resolved_parameters": data.get("resolved_parameters") or {},
             }))
         elif tool == "analysis":
             # link back to the sql evidence that fed this analysis

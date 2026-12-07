@@ -162,11 +162,21 @@ def adapt_kg(result: dict[str, Any], *, evidence_id: str = "") -> Evidence:
     records = result.get("data") or []
     template_id = str(result.get("template_id", result.get("query_type", "")))
     structured_value = records if ok else None
+    parameters = result.get("parameters") if isinstance(result.get("parameters"), dict) else {}
+    resolved_parameters = (
+        result.get("resolved_parameters")
+        if isinstance(result.get("resolved_parameters"), dict)
+        else {}
+    )
     provenance = {
         "template_id": template_id,
         "query_type": str(result.get("query_type", "")),
         "result_ref": f"kg:{template_id}",
         "rows": len(records) if ok else 0,
+        # Phase 0.6: keep the bound template parameters inspectable so a claim
+        # can be traced back to the exact entity ids the traversal used.
+        "parameters": parameters,
+        "resolved_parameters": resolved_parameters,
     }
     if ok:
         # The verifier prompt consumes ``content`` (not ``structured_value``),
@@ -176,8 +186,13 @@ def adapt_kg(result: dict[str, Any], *, evidence_id: str = "") -> Evidence:
         body = json.dumps(preview, ensure_ascii=False, default=str)
         if len(records) > len(preview):
             body += f" ... (+{len(records) - len(preview)} more records)"
+        param_text = ""
+        if resolved_parameters:
+            param_text = " params=" + json.dumps(
+                resolved_parameters, ensure_ascii=False, default=str
+            )[:500]
         content = (
-            f"KG[{template_id}]: {len(records)} record(s) from Neo4j\n{body}"
+            f"KG[{template_id}]{param_text}: {len(records)} record(s) from Neo4j\n{body}"
         )
     else:
         content = f"KG[{template_id}]: failed"

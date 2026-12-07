@@ -1,0 +1,21 @@
+{
+  "dataset_version": "phase0.6-v1",
+  "created": "2026-12-06",
+  "scope": "Phase 0.6 natural-language KG routing",
+  "samples": 30,
+  "categories": {
+    "planned_kg": 18,
+    "coverage_gap": 2,
+    "sql_control": 3,
+    "rag_control": 2,
+    "combinations": 3,
+    "ambiguous": 2,
+    "refused_or_unsupported": 2
+  },
+  "id_source": "live Neo4j graph (customer 29484, order 43665/50756, invoice 44127, supplier 1492, item 437, customer name Gustavo Achong)",
+  "notes": [
+    "Every sample carries dataset_version so results are reproducible.",
+    "expected_intent null means no deterministic rule should fire (LLM lane); route accuracy is skipped for that sample.",
+    "Coverage-gap samples are included on purpose: supplier->product and order->customer have no read-only template and must never be fabricated."
+  ]
+}

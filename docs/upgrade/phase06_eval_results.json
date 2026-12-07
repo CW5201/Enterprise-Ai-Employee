@@ -1,0 +1,77 @@
+{
+  "dataset": "data\\eval\\phase06_kg_tasks.jsonl",
+  "dataset_version": "phase0.6-v1",
+  "samples": 30,
+  "intent": {
+    "evaluated": 29,
+    "correct": 29,
+    "accuracy": 1.0,
+    "deferred_to_llm_lane": 1
+  },
+  "plan": {
+    "evaluated": 28,
+    "correct": 27,
+    "accuracy": 0.9643,
+    "status_counts": {
+      "planned": 19,
+      "rejected": 5,
+      "no_match": 4
+    }
+  },
+  "route": {
+    "evaluated": 29,
+    "correct": 29,
+    "accuracy": 1.0,
+    "skipped": 1
+  },
+  "template_coverage": {
+    "planner_templates": 24,
+    "selected_distinct": 13,
+    "coverage_ratio": 0.5417,
+    "selected_counts": {
+      "customer_buying_group": 2,
+      "customer_by_id": 1,
+      "customer_invoices": 1,
+      "customer_order_item_paths": 1,
+      "customer_orders": 6,
+      "find_customer_by_name": 2,
+      "invoice_item_suppliers": 1,
+      "invoice_lines": 1,
+      "item_suppliers": 1,
+      "order_invoices": 1,
+      "order_items": 1,
+      "supplier_city": 1,
+      "supplier_customers": 2
+    },
+    "unselected": [
+      "count_orders_by_customer",
+      "customer_item_suppliers",
+      "customer_items_via_supplier",
+      "customer_items_via_supplier_both",
+      "find_item_by_name",
+      "find_supplier_by_name",
+      "group_member_count",
+      "invoice_by_id",
+      "item_by_id",
+      "order_by_id",
+      "supplier_by_id"
+    ]
+  },
+  "planner_catalogue": {
+    "all": 25,
+    "planner_visible": 24,
+    "excluded": [
+      "relationship_exists"
+    ]
+  },
+  "failures": [
+    {
+      "id": "p06-018",
+      "stage": "plan",
+      "question": "统计客户订单数量",
+      "expected": "no_match:",
+      "actual": "rejected:[]:missing_parameter",
+      "reason": "customer order count: template 'count_orders_by_customer' requires parameter(s) ['customer_id']"
+    }
+  ]
+}
