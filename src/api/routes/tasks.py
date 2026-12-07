@@ -77,6 +77,29 @@ def _evict_oldest() -> None:
         _tasks.pop(oldest["id"], None)
 
 
+def _task_repository():
+    """Return the optional PostgreSQL task repository (Phase 1.2)."""
+    from src.db.repositories import get_task_repository
+
+    return get_task_repository()
+
+
+def _mirror_task(record: dict[str, Any]) -> None:
+    """Dual-write one task record; persistence failures never break the API."""
+    repo = _task_repository()
+    if repo is None:
+        return
+    try:
+        repo.upsert(record)
+        repo.prune(MAX_TASKS)
+    except Exception:  # noqa: BLE001 - memory store remains authoritative
+        logger.warning(
+            "task %s could not be mirrored to PostgreSQL",
+            record.get("id"),
+            exc_info=True,
+        )
+
+
 def record_task(
     *,
     question: str,
@@ -103,6 +126,7 @@ def record_task(
     }
     _tasks[record["id"]] = record
     _evict_oldest()
+    _mirror_task(record)
     return _to_out(record)
 
 
@@ -155,6 +179,7 @@ def create_task(body: dict[str, Any], request: Request) -> TaskOut:
     }
     _tasks[task_id] = record
     _evict_oldest()
+    _mirror_task(record)
 
     try:
         result = _run_chat(request, ChatRequest(message=question, request_id=task_id))
@@ -180,12 +205,28 @@ def create_task(body: dict[str, Any], request: Request) -> TaskOut:
 
     final = _tasks.get(task_id) or record
     final["completed_at"] = final.get("completed_at") or _now_iso()
+    _mirror_task(final)
     return _to_out(final)
 
 
 @router.get("/tasks", response_model=list[TaskOut])
 def list_tasks() -> list[TaskOut]:
-    """Return all submitted tasks, newest first."""
+    """Return all submitted tasks, newest first.
+
+    With the PostgreSQL backend enabled, reads prefer the database (so the
+    history survives a restart) and fall back to the in-memory store if the
+    database is unavailable.
+    """
+    repo = _task_repository()
+    if repo is not None:
+        try:
+            return [_to_out(record) for record in repo.list(MAX_TASKS)]
+        except Exception:  # noqa: BLE001 - degrade to memory, never 500
+            logger.warning(
+                "task history could not be read from PostgreSQL; "
+                "falling back to the in-memory store",
+                exc_info=True,
+            )
     items = sorted(_tasks.values(), key=lambda t: t["seq"], reverse=True)
     return [_to_out(t) for t in items]
 
@@ -193,6 +234,19 @@ def list_tasks() -> list[TaskOut]:
 @router.get("/tasks/{task_id}", response_model=TaskOut)
 def get_task(task_id: str) -> TaskOut:
     """Return one task by id."""
+    repo = _task_repository()
+    if repo is not None:
+        try:
+            record = repo.get(task_id)
+            if record is not None:
+                return _to_out(record)
+        except Exception:  # noqa: BLE001 - degrade to memory, never 500
+            logger.warning(
+                "task %s could not be read from PostgreSQL; "
+                "falling back to the in-memory store",
+                task_id,
+                exc_info=True,
+            )
     t = _tasks.get(task_id)
     if t is None:
         raise HTTPException(status_code=404, detail=f"task {task_id} not found")

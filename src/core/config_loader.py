@@ -294,6 +294,29 @@ class DatabaseSettings:
 
 
 @dataclass
+class PersistenceSettings:
+    """Task / Report persistence backend selection (Phase 1.2).
+
+    ``memory`` keeps the Phase 6 behaviour exactly (process-local dicts).
+    ``postgres`` mirrors writes to PostgreSQL and prefers PostgreSQL reads,
+    falling back to memory if the database is unavailable.  Both default to
+    ``memory`` so an existing deployment is unaffected until it opts in.
+    """
+
+    task_store: str = "memory"
+    report_store: str = "memory"
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> PersistenceSettings:
+        return cls(
+            task_store=str(d.get("task_store", cls.task_store) or cls.task_store).strip().lower(),
+            report_store=str(
+                d.get("report_store", cls.report_store) or cls.report_store
+            ).strip().lower(),
+        )
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -304,6 +327,7 @@ class Settings:
     duckdb: DuckDBSettings = field(default_factory=DuckDBSettings)
     neo4j: Neo4jSettings = field(default_factory=Neo4jSettings)
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
+    persistence: PersistenceSettings = field(default_factory=PersistenceSettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -338,6 +362,7 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         duckdb=DuckDBSettings.from_dict(_section(settings_raw, "duckdb")),
         neo4j=Neo4jSettings.from_dict(_section(settings_raw, "neo4j")),
         database=DatabaseSettings.from_dict(_section(settings_raw, "database")),
+        persistence=PersistenceSettings.from_dict(_section(settings_raw, "persistence")),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),
         raw=settings_raw,
@@ -387,6 +412,7 @@ __all__ = [
     "LLMSettings",
     "MilvusSettings",
     "Neo4jSettings",
+    "PersistenceSettings",
     "RagSettings",
     "RoutingRules",
     "Settings",

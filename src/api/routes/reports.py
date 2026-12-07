@@ -77,6 +77,29 @@ def _summary(record: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in record.items() if k not in ("markdown", "seq")}
 
 
+def _report_repository():
+    """Return the optional PostgreSQL report repository (Phase 1.2)."""
+    from src.db.repositories import get_report_repository
+
+    return get_report_repository()
+
+
+def _mirror_report(record: dict[str, Any]) -> None:
+    """Dual-write one report; persistence failures never break the API."""
+    repo = _report_repository()
+    if repo is None:
+        return
+    try:
+        repo.upsert(record)
+        repo.prune(MAX_REPORTS)
+    except Exception:  # noqa: BLE001 - memory store remains authoritative
+        logger.warning(
+            "report %s could not be mirrored to PostgreSQL",
+            record.get("id"),
+            exc_info=True,
+        )
+
+
 # Terminal statuses that mean "this run produced an answer worth exporting".
 #
 # The Phase 4 tail overwrites ``status`` as it runs (answer_generation ->
@@ -168,10 +191,24 @@ def record_run_report(
         oldest = min(_reports.values(), key=lambda r: r["seq"])
         _reports.pop(oldest["id"], None)
 
+    _mirror_report(record)
     return ReportOut(**_summary(record))
 
 
 def _get(report_id: str) -> dict[str, Any]:
+    repo = _report_repository()
+    if repo is not None:
+        try:
+            record = repo.get(report_id)
+            if record is not None:
+                return record
+        except Exception:  # noqa: BLE001 - degrade to memory, never 500
+            logger.warning(
+                "report %s could not be read from PostgreSQL; "
+                "falling back to the in-memory store",
+                report_id,
+                exc_info=True,
+            )
     record = _reports.get(report_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"report {report_id!r} not found")
@@ -180,7 +217,21 @@ def _get(report_id: str) -> dict[str, Any]:
 
 @router.get("/reports", response_model=list[ReportOut])
 def list_reports() -> list[ReportOut]:
-    """Return generated reports, newest first."""
+    """Return generated reports, newest first.
+
+    With the PostgreSQL backend enabled, reads prefer the database (so the
+    report list survives a restart) and fall back to memory on failure.
+    """
+    repo = _report_repository()
+    if repo is not None:
+        try:
+            return [ReportOut(**_summary(r)) for r in repo.list(MAX_REPORTS)]
+        except Exception:  # noqa: BLE001 - degrade to memory, never 500
+            logger.warning(
+                "report list could not be read from PostgreSQL; "
+                "falling back to the in-memory store",
+                exc_info=True,
+            )
     ordered = sorted(_reports.values(), key=lambda r: r["seq"], reverse=True)
     return [ReportOut(**_summary(r)) for r in ordered]
 

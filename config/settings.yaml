@@ -134,6 +134,15 @@ database:
   connect_timeout_seconds: ${POSTGRES_CONNECT_TIMEOUT_SECONDS:-5}
   echo: ${POSTGRES_ECHO:-false}
 
+# --- Task / Report persistence (Phase 1.2) ---------------------------------
+# memory  - Phase 6 behaviour: process-local dicts (default, no DB needed)
+# postgres - dual-write to PostgreSQL and prefer PostgreSQL reads, with
+#            memory fallback if the database is unavailable.  Requires
+#            database.enabled / DATABASE_URL to be configured.
+persistence:
+  task_store: ${TASK_STORE_BACKEND:-memory}
+  report_store: ${REPORT_STORE_BACKEND:-memory}
+
 # --- Analysis (controlled Pandas / NumPy functions only) -------------------
 analysis:
   max_rows_scanned: 200000
