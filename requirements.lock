@@ -57,6 +57,14 @@ six==1.17.0
 neo4j==6.3.1
 duckdb==1.5.5
 
+# Relational database infrastructure (Phase 1.1)
+SQLAlchemy==2.0.54
+alembic==1.20.0
+psycopg==3.3.5
+psycopg-binary==3.3.5
+greenlet==3.5.1
+Mako==1.4.1
+
 # Analysis / embedding / retrieval
 pandas==2.3.3
 numpy==2.4.6

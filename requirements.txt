@@ -37,6 +37,11 @@ neo4j==6.3.1
 # --- Business database -----------------------------------------------------
 duckdb==1.5.5
 
+# --- Relational database (Phase 1.1 infrastructure) ------------------------
+sqlalchemy==2.0.54
+alembic==1.20.0
+psycopg[binary]==3.3.5
+
 # --- Data analysis ---------------------------------------------------------
 pandas==2.3.3
 numpy==2.4.6

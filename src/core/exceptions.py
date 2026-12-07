@@ -16,6 +16,7 @@ maps to):
 - :class:`RetrievalError`          RAG retrieval failure
 - :class:`EmbeddingUnavailableError` BGE-M3 model cannot be loaded
 - :class:`RerankerUnavailableError` BGE-Reranker-v2-M3 cannot be loaded
+- :class:`DatabaseError`           PostgreSQL infrastructure failure
 - :class:`ValidationError`         claim-evidence verification rejection
 """
 
@@ -108,6 +109,12 @@ class RerankerUnavailableError(RetrievalError):
     code = "reranker_unavailable"
 
 
+class DatabaseError(AppError):
+    """PostgreSQL infrastructure could not be configured or reached."""
+
+    code = "database_error"
+
+
 class ValidationError(AppError):
     """Claim-evidence verification rejected the answer."""
 
@@ -166,6 +173,7 @@ __all__ = [
     "RetrievalError",
     "EmbeddingUnavailableError",
     "RerankerUnavailableError",
+    "DatabaseError",
     "ValidationError",
     "ToolError",
     "DatasetError",

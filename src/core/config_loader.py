@@ -31,6 +31,20 @@ _CONFIG_DIR = _PROJECT_ROOT / "config"
 _ENV_VAR_RE = re.compile(r"\$\{([A-Za-z0-9_]+)(?::-(.*?))?\}")
 
 
+def _as_bool(value: Any, default: bool = False) -> bool:
+    """Parse a YAML/env boolean without ``bool("false") is True`` surprises."""
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "on"}:
+        return True
+    if text in {"0", "false", "no", "off", ""}:
+        return False
+    return default
+
+
 def _resolve_env(value: Any) -> Any:
     """Recursively replace ``${VAR}`` / ``${VAR:-default}`` with env values."""
     if isinstance(value, str):
@@ -221,6 +235,65 @@ class VerificationSettings:
 
 
 @dataclass
+class DatabaseSettings:
+    """PostgreSQL infrastructure settings (Phase 1.1).
+
+    ``DATABASE_URL`` overrides the discrete ``POSTGRES_*`` fields.  The
+    password is read from the environment only; it is never written to
+    ``settings.yaml`` and never logged.  ``enabled`` keeps the database
+    dormant (health = ``not configured``) until a deployment opts in.
+    """
+
+    url: str = ""
+    enabled: bool = False
+    host: str = "localhost"
+    port: int = 5432
+    user: str = "eae"
+    password: str = ""
+    name: str = "eae"
+    pool_size: int = 5
+    max_overflow: int = 5
+    pool_timeout_seconds: int = 30
+    pool_recycle_seconds: int = 1800
+    pool_pre_ping: bool = True
+    connect_timeout_seconds: int = 5
+    echo: bool = False
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> DatabaseSettings:
+        return cls(
+            url=str(d.get("url", "") or ""),
+            enabled=_as_bool(d.get("enabled"), cls.enabled),
+            host=str(d.get("host", cls.host) or cls.host),
+            port=int(d.get("port", cls.port) or cls.port),
+            user=str(d.get("user", cls.user) or cls.user),
+            password=str(d.get("password", "") or ""),
+            name=str(d.get("name", d.get("database", cls.name)) or cls.name),
+            pool_size=int(d.get("pool_size", cls.pool_size) or cls.pool_size),
+            max_overflow=int(d.get("max_overflow", cls.max_overflow) or cls.max_overflow),
+            pool_timeout_seconds=int(
+                d.get("pool_timeout_seconds", cls.pool_timeout_seconds)
+                or cls.pool_timeout_seconds
+            ),
+            pool_recycle_seconds=int(
+                d.get("pool_recycle_seconds", cls.pool_recycle_seconds)
+                or cls.pool_recycle_seconds
+            ),
+            pool_pre_ping=_as_bool(d.get("pool_pre_ping"), cls.pool_pre_ping),
+            connect_timeout_seconds=int(
+                d.get("connect_timeout_seconds", cls.connect_timeout_seconds)
+                or cls.connect_timeout_seconds
+            ),
+            echo=_as_bool(d.get("echo"), cls.echo),
+        )
+
+    @property
+    def configured(self) -> bool:
+        """True when a deployment explicitly enabled or supplied a URL."""
+        return self.enabled or bool(self.url)
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -230,6 +303,7 @@ class Settings:
     rag: RagSettings = field(default_factory=RagSettings)
     duckdb: DuckDBSettings = field(default_factory=DuckDBSettings)
     neo4j: Neo4jSettings = field(default_factory=Neo4jSettings)
+    database: DatabaseSettings = field(default_factory=DatabaseSettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -263,6 +337,7 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         rag=RagSettings.from_dict(_section(settings_raw, "rag")),
         duckdb=DuckDBSettings.from_dict(_section(settings_raw, "duckdb")),
         neo4j=Neo4jSettings.from_dict(_section(settings_raw, "neo4j")),
+        database=DatabaseSettings.from_dict(_section(settings_raw, "database")),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),
         raw=settings_raw,
@@ -307,6 +382,7 @@ def get_routing_rules(settings: Settings | None = None) -> RoutingRules:
 
 
 __all__ = [
+    "DatabaseSettings",
     "DuckDBSettings",
     "LLMSettings",
     "MilvusSettings",

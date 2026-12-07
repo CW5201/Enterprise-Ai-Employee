@@ -145,13 +145,41 @@ def create_app() -> FastAPI:
         except Exception as exc:  # noqa: BLE001
             db_status = f"error: {exc}"
 
+        # PostgreSQL (Phase 1.1 infrastructure).  Kept separate from the
+        # DuckDB "database" field so existing consumers keep their contract.
+        # A disabled database returns instantly; a configured but unreachable
+        # one reports offline without preventing the other checks from
+        # running.  Failures never include the password.
+        postgres_status = "not configured"
+        postgres_info: dict[str, Any] = {}
+        try:
+            from src.db.database import database_health
+
+            postgres_info = database_health()
+            if postgres_info.get("ok"):
+                postgres_status = "ok"
+            elif not postgres_info.get("configured", True):
+                postgres_status = "not configured"
+            else:
+                error = str(postgres_info.get("error", "unknown error"))
+                postgres_status = f"offline: {error}"
+        except Exception as exc:  # noqa: BLE001
+            postgres_status = f"error: {exc}"
+
+        degraded = (
+            "error" in milvus_status
+            or postgres_status.startswith("offline:")
+            or postgres_status.startswith("error:")
+        )
         return {
-            "status": "ok" if "error" not in milvus_status else "degraded",
+            "status": "degraded" if degraded else "ok",
             "llm": llm_status,
             "embedding": embedding_status,
             "milvus": milvus_status,
             "milvus_details": milvus_info,
             "database": db_status,
+            "postgres": postgres_status,
+            "postgres_details": postgres_info,
         }
 
     return app
