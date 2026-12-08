@@ -72,6 +72,9 @@ data/duckdb/
 data/runtime/
 data/milvus/
 data/neo4j/
+data/postgres/
+data/redis/
+data/minio/
 volumes/
 
 # --- Large raw datasets ----------------------------------------------------

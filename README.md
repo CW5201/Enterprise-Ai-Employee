@@ -392,7 +392,48 @@ npm run build      # vue-tsc 类型检查 + vite 生产构建
 `/reports`（报告中心：预览 + 下载）、`/evaluation`（实验评测）、`/settings`（系统设置）。
 
 > 报告由真实运行产生：在「AI 任务」页成功执行一条任务后，「报告中心」才会出现
-> 对应报告。报告与任务均存放于**进程内内存**，重启 API 后清空（Phase 6 的已知限制）。
+> 对应报告。默认情况下任务、报告与工具审计都存放于**进程内内存**，重启 API 后清空；
+> 启用 PostgreSQL 后端后（见下一节）可跨重启保留。
+
+### Phase 1 持久化基础设施（PostgreSQL，可选）
+
+默认 `TASK_STORE_BACKEND` / `REPORT_STORE_BACKEND` / `AUDIT_STORE_BACKEND` 均为
+`memory`，不依赖数据库。启用 PostgreSQL：
+
+```bash
+# 1. 准备环境变量（密码只写入本地 .env，不提交）
+cp .env.example .env
+
+# 2. 启动 PostgreSQL（默认映射到主机 55432，避免占用 5432）
+docker compose -f docker/docker-compose.yml up -d postgres
+
+# 3. 执行迁移
+python -m alembic upgrade head
+```
+
+在本地 `.env` 中启用持久化（`POSTGRES_PASSWORD` 填本地密码）：
+
+```dotenv
+POSTGRES_ENABLED=true
+POSTGRES_HOST=127.0.0.1
+POSTGRES_PORT=55432
+POSTGRES_DB=eae
+POSTGRES_USER=eae
+POSTGRES_PASSWORD=<local-password>
+TASK_STORE_BACKEND=postgres
+REPORT_STORE_BACKEND=postgres
+AUDIT_STORE_BACKEND=postgres
+```
+
+启用后：
+
+- `GET /api/tasks` / `GET /api/reports` 支持可选 `limit` / `offset` / 过滤参数与
+  `X-Total-Count` 响应头；不传参数时行为与旧版一致。
+- `GET /api/audit` 提供工具调用审计账本（只读）；审计记录与 Task / Report 一样
+  可跨重启保留。
+- 数据库不可用时读取自动回退内存，写入失败只记录日志，不会让已成功的任务失败。
+
+> 审计接口当前与其余 API 一样没有登录 / RBAC；生产部署前必须先补齐访问控制。
 
 ## 15. Roadmap
 

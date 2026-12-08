@@ -1,26 +1,75 @@
 # ---------------------------------------------------------------------------
-# Enterprise AI Employee - local full-stack runtime (PLACEHOLDER).
+# Enterprise AI Employee - local infrastructure (Phase 1.5).
 #
-# Phase 0 deliberately contains NO deployment logic. The service definitions
-# below are kept commented out on purpose so that nobody mistakes this file for
-# a working deployment. They are enabled in Phase 7 (see docs/ROADMAP.md).
+# This file now provides the PostgreSQL instance used by the optional
+# Task / Report / Audit persistence backends (see PHASE1_1..1.4 reports).
+# Milvus / Neo4j / the API / frontend images remain future work (Phase 7) and
+# stay commented out below so nobody mistakes them for working services.
 #
-# Planned services:
-#   milvus        - vector retrieval
-#   neo4j         - knowledge graph
-#   (duckdb is an embedded file database - no service needed)
-#   api           - FastAPI backend (SSE)
-#   frontend      - Vue3 workbench
+# Default behaviour of the application is unchanged: persistence backends are
+# ``memory`` unless explicitly switched to ``postgres``.
 #
-# Usage after Phase 7:
-#   docker compose -f docker/docker-compose.yml up -d
+# Usage:
+#   cp .env.example .env          # set POSTGRES_PASSWORD
+#   docker compose -f docker/docker-compose.yml up -d postgres
+#   python -m alembic upgrade head
+#
+# The host port defaults to 55432 so it does not collide with a local 5432.
 # ---------------------------------------------------------------------------
 
 name: enterprise-ai-employee
 
-services: {}
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: eae-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-eae}
+      POSTGRES_USER: ${POSTGRES_USER:-eae}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      - "${POSTGRES_HOST_PORT:-55432}:5432"
+    volumes:
+      - ../data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
-# --- Planned definitions (do not enable before Phase 7) --------------------
+# --- Future services (not consumed by the application yet) -----------------
+#
+#  redis:
+#    image: redis:7-alpine
+#    container_name: eae-redis
+#    ports: ["${REDIS_HOST_PORT:-56379}:6379"]
+#    volumes: ["../data/redis:/data"]
+#
+#  minio:
+#    image: minio/minio:<pinned-release>
+#    container_name: eae-minio
+#    command: ["server", "/data", "--console-address", ":9001"]
+#    environment:
+#      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-eae}
+#      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+#    ports: ["9000:9000", "9001:9001"]
+#    volumes: ["../data/minio:/data"]
+#
+#  api:
+#    build:
+#      context: ..
+#      dockerfile: docker/Dockerfile.api
+#    ports: ["8000:8000"]
+#    env_file: ["../.env"]
+#    depends_on: [postgres]
+#
+#  frontend:
+#    build:
+#      context: ../src/frontend/Vue3
+#      dockerfile: Dockerfile
+#    ports: ["5173:80"]
+#    depends_on: [api]
 #
 #  milvus:
 #    image: milvusdb/milvus:<pinned-version>
@@ -37,18 +86,3 @@ services: {}
 #    volumes: ["../data/neo4j:/data"]
 #    environment:
 #      NEO4J_AUTH: "neo4j/${NEO4J_PASSWORD}"
-#
-#  api:
-#    build:
-#      context: ..
-#      dockerfile: docker/Dockerfile.api
-#    ports: ["8000:8000"]
-#    env_file: ["../.env"]
-#    depends_on: [milvus, neo4j]
-#
-#  frontend:
-#    build:
-#      context: ../src/frontend/Vue3
-#      dockerfile: Dockerfile
-#    ports: ["5173:80"]
-#    depends_on: [api]
