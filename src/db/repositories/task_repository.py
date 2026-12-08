@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from src.db.database import Database, get_database
 from src.db.models import TaskRecord
@@ -49,7 +49,21 @@ class TaskRepository(Protocol):
 
     def get(self, task_id: str) -> dict[str, Any] | None: ...
 
-    def list(self, limit: int = 200) -> list[dict[str, Any]]: ...
+    def list(
+        self,
+        limit: int | None = 200,
+        offset: int = 0,
+        *,
+        status: str | None = None,
+        route: str | None = None,
+    ) -> list[dict[str, Any]]: ...
+
+    def count(
+        self,
+        *,
+        status: str | None = None,
+        route: str | None = None,
+    ) -> int: ...
 
     def prune(self, max_rows: int) -> None: ...
 
@@ -106,14 +120,40 @@ class PostgresTaskRepository:
             row = session.get(TaskRecord, task_id)
             return self._to_record(row) if row is not None else None
 
-    def list(self, limit: int = 200) -> list[dict[str, Any]]:
+    def list(
+        self,
+        limit: int | None = 200,
+        offset: int = 0,
+        *,
+        status: str | None = None,
+        route: str | None = None,
+    ) -> list[dict[str, Any]]:
+        statement = select(TaskRecord).order_by(TaskRecord.seq.desc())
+        if status:
+            statement = statement.where(TaskRecord.status == status)
+        if route:
+            statement = statement.where(TaskRecord.route == route)
+        if offset:
+            statement = statement.offset(offset)
+        if limit is not None:
+            statement = statement.limit(limit)
         with self.database.session_scope() as session:
-            rows = session.scalars(
-                select(TaskRecord)
-                .order_by(TaskRecord.seq.desc())
-                .limit(limit)
-            ).all()
+            rows = session.scalars(statement).all()
             return [self._to_record(row) for row in rows]
+
+    def count(
+        self,
+        *,
+        status: str | None = None,
+        route: str | None = None,
+    ) -> int:
+        statement = select(func.count()).select_from(TaskRecord)
+        if status:
+            statement = statement.where(TaskRecord.status == status)
+        if route:
+            statement = statement.where(TaskRecord.route == route)
+        with self.database.session_scope() as session:
+            return int(session.scalar(statement) or 0)
 
     def prune(self, max_rows: int) -> None:
         if max_rows <= 0:

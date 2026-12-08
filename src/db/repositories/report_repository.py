@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from src.db.database import Database, get_database
 from src.db.models import ReportRecord
@@ -24,7 +24,15 @@ class ReportRepository(Protocol):
 
     def get(self, report_id: str) -> dict[str, Any] | None: ...
 
-    def list(self, limit: int = 200) -> list[dict[str, Any]]: ...
+    def list(
+        self,
+        limit: int | None = 200,
+        offset: int = 0,
+        *,
+        request_id: str | None = None,
+    ) -> list[dict[str, Any]]: ...
+
+    def count(self, *, request_id: str | None = None) -> int: ...
 
     def prune(self, max_rows: int) -> None: ...
 
@@ -83,14 +91,30 @@ class PostgresReportRepository:
             row = session.get(ReportRecord, report_id)
             return self._to_record(row) if row is not None else None
 
-    def list(self, limit: int = 200) -> list[dict[str, Any]]:
+    def list(
+        self,
+        limit: int | None = 200,
+        offset: int = 0,
+        *,
+        request_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        statement = select(ReportRecord).order_by(ReportRecord.seq.desc())
+        if request_id:
+            statement = statement.where(ReportRecord.request_id == request_id)
+        if offset:
+            statement = statement.offset(offset)
+        if limit is not None:
+            statement = statement.limit(limit)
         with self.database.session_scope() as session:
-            rows = session.scalars(
-                select(ReportRecord)
-                .order_by(ReportRecord.seq.desc())
-                .limit(limit)
-            ).all()
+            rows = session.scalars(statement).all()
             return [self._to_record(row) for row in rows]
+
+    def count(self, *, request_id: str | None = None) -> int:
+        statement = select(func.count()).select_from(ReportRecord)
+        if request_id:
+            statement = statement.where(ReportRecord.request_id == request_id)
+        with self.database.session_scope() as session:
+            return int(session.scalar(statement) or 0)
 
     def prune(self, max_rows: int) -> None:
         if max_rows <= 0:

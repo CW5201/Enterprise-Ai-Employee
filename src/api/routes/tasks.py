@@ -16,7 +16,7 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 
 logger = logging.getLogger("eae.api.tasks")
@@ -210,8 +210,19 @@ def create_task(body: dict[str, Any], request: Request) -> TaskOut:
 
 
 @router.get("/tasks", response_model=list[TaskOut])
-def list_tasks() -> list[TaskOut]:
-    """Return all submitted tasks, newest first.
+def list_tasks(
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=MAX_TASKS),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+    route: str | None = Query(default=None),
+) -> list[TaskOut]:
+    """Return submitted tasks, newest first.
+
+    Optional ``limit`` / ``offset`` / ``status`` / ``route`` narrow the
+    result without changing the default response: with no parameters this is
+    still the full, newest-first list.  ``X-Total-Count`` reports the number
+    of rows matching the filters (before pagination).
 
     With the PostgreSQL backend enabled, reads prefer the database (so the
     history survives a restart) and fall back to the in-memory store if the
@@ -220,15 +231,29 @@ def list_tasks() -> list[TaskOut]:
     repo = _task_repository()
     if repo is not None:
         try:
-            return [_to_out(record) for record in repo.list(MAX_TASKS)]
+            total = repo.count(status=status, route=route)
+            records = repo.list(
+                limit=limit, offset=offset, status=status, route=route,
+            )
+            response.headers["X-Total-Count"] = str(total)
+            return [_to_out(record) for record in records]
         except Exception:  # noqa: BLE001 - degrade to memory, never 500
             logger.warning(
                 "task history could not be read from PostgreSQL; "
                 "falling back to the in-memory store",
                 exc_info=True,
             )
+
     items = sorted(_tasks.values(), key=lambda t: t["seq"], reverse=True)
-    return [_to_out(t) for t in items]
+    if status:
+        items = [t for t in items if t.get("status") == status]
+    if route:
+        items = [t for t in items if t.get("route") == route]
+    response.headers["X-Total-Count"] = str(len(items))
+    window = items[offset:]
+    if limit is not None:
+        window = window[:limit]
+    return [_to_out(t) for t in window]
 
 
 @router.get("/tasks/{task_id}", response_model=TaskOut)

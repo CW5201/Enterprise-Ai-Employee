@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi import Response
 from sqlalchemy import inspect, text
 
 from src.core.config_loader import DatabaseSettings, get_settings
@@ -247,6 +248,93 @@ class TestAlembicPersistenceMigration:
 
 
 @pytest.mark.integration
+class TestRepositoryQuery:
+    def test_task_filters_pagination_and_count(self, migrated: Database) -> None:
+        repo = PostgresTaskRepository(migrated)
+        first = _task_record("t1", seq_offset=1, status="completed")
+        second = _task_record("t2", seq_offset=2, status="failed")
+        third = _task_record("t3", seq_offset=3, status="completed")
+        third["route"] = "rag"
+        for record in (first, second, third):
+            repo.upsert(record)
+
+        assert repo.count() == 3
+        assert repo.count(status="completed") == 2
+        assert repo.count(route="sql") == 2
+        assert repo.count(status="completed", route="sql") == 1
+
+        assert [r["id"] for r in repo.list()] == ["t3", "t2", "t1"]
+        assert [r["id"] for r in repo.list(limit=1, offset=1)] == ["t2"]
+        assert [r["id"] for r in repo.list(status="completed")] == ["t3", "t1"]
+        assert [r["id"] for r in repo.list(route="rag")] == ["t3"]
+
+    def test_report_filter_pagination_and_count(self, migrated: Database) -> None:
+        repo = PostgresReportRepository(migrated)
+        repo.upsert(_report_record("r1", seq_offset=1, request_id="req-a"))
+        repo.upsert(_report_record("r2", seq_offset=2, request_id="req-b"))
+        repo.upsert(_report_record("r3", seq_offset=3, request_id="req-a"))
+
+        assert repo.count() == 3
+        assert repo.count(request_id="req-a") == 2
+        assert [r["id"] for r in repo.list(request_id="req-a")] == ["r3", "r1"]
+        assert [r["id"] for r in repo.list(limit=1, offset=1)] == ["r2"]
+
+
+@pytest.mark.integration
+class TestApiQueryWithPostgres:
+    def test_query_parameters_read_from_postgres(
+        self, migrated: Database, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("EAE_RAG_BACKEND", "fake")
+        monkeypatch.setenv("TASK_STORE_BACKEND", "postgres")
+        monkeypatch.setenv("REPORT_STORE_BACKEND", "postgres")
+
+        import src.api.main as main_module
+        from src.api.routes import reports as reports_route
+        from src.api.routes import tasks as tasks_route
+
+        monkeypatch.setattr(main_module, "_create_employee", lambda: object())
+
+        from fastapi.testclient import TestClient
+
+        tasks_route._tasks.clear()
+        reports_route._reports.clear()
+
+        with TestClient(main_module.create_app()) as client:
+            completed = tasks_route.record_task(
+                question="完成的 SQL", status="completed", route="sql", answer="A",
+            )
+            tasks_route.record_task(
+                question="失败的任务", status="failed", route="rag", answer="",
+            )
+            reports_route.record_run_report(
+                request_id=completed.id, question="完成的 SQL", answer="A",
+            )
+
+            # Force the read path through PostgreSQL.
+            tasks_route._tasks.clear()
+            reports_route._reports.clear()
+
+            completed_page = client.get(
+                "/api/tasks", params={"status": "completed", "limit": 1},
+            )
+            assert completed_page.status_code == 200
+            assert [t["id"] for t in completed_page.json()] == [completed.id]
+            assert completed_page.headers["X-Total-Count"] == "1"
+
+            all_tasks = client.get("/api/tasks")
+            assert all_tasks.headers["X-Total-Count"] == "2"
+            assert len(all_tasks.json()) == 2
+
+            reports = client.get(
+                "/api/reports", params={"request_id": completed.id},
+            )
+            assert reports.status_code == 200
+            assert reports.headers["X-Total-Count"] == "1"
+            assert reports.json()[0]["request_id"] == completed.id
+
+
+@pytest.mark.integration
 class TestApiRestartRecovery:
     def test_tasks_and_reports_survive_memory_clear(
         self, migrated: Database, monkeypatch: pytest.MonkeyPatch,
@@ -309,7 +397,10 @@ class TestApiRestartRecovery:
             def upsert(self, record: dict) -> None:
                 raise RuntimeError("database down")
 
-            def list(self, limit: int = 200) -> list[dict]:
+            def list(self, *args, **kwargs) -> list[dict]:
+                raise RuntimeError("database down")
+
+            def count(self, *args, **kwargs) -> int:
                 raise RuntimeError("database down")
 
             def get(self, record_id: str) -> dict | None:
@@ -330,7 +421,19 @@ class TestApiRestartRecovery:
         monkeypatch.setattr(tasks_route, "_task_repository", lambda: _BrokenRepo())
         monkeypatch.setattr(reports_route, "_report_repository", lambda: _BrokenRepo())
 
-        assert any(t.id == task.id for t in tasks_route.list_tasks())
+        task_response = Response()
+        report_response = Response()
+        assert any(
+            t.id == task.id
+            for t in tasks_route.list_tasks(
+                task_response, limit=None, offset=0, status=None, route=None,
+            )
+        )
         assert tasks_route.get_task(task.id).id == task.id
-        assert any(r.id == report.id for r in reports_route.list_reports())
+        assert any(
+            r.id == report.id
+            for r in reports_route.list_reports(
+                report_response, limit=None, offset=0, request_id=None,
+            )
+        )
         assert reports_route._get(report.id)["id"] == report.id

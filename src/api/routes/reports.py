@@ -23,7 +23,7 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
@@ -216,8 +216,18 @@ def _get(report_id: str) -> dict[str, Any]:
 
 
 @router.get("/reports", response_model=list[ReportOut])
-def list_reports() -> list[ReportOut]:
+def list_reports(
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=MAX_REPORTS),
+    offset: int = Query(default=0, ge=0),
+    request_id: str | None = Query(default=None),
+) -> list[ReportOut]:
     """Return generated reports, newest first.
+
+    Optional ``limit`` / ``offset`` / ``request_id`` narrow the result without
+    changing the default response: with no parameters this is still the full,
+    newest-first list.  ``X-Total-Count`` reports the number of rows matching
+    the filters (before pagination).
 
     With the PostgreSQL backend enabled, reads prefer the database (so the
     report list survives a restart) and fall back to memory on failure.
@@ -225,15 +235,27 @@ def list_reports() -> list[ReportOut]:
     repo = _report_repository()
     if repo is not None:
         try:
-            return [ReportOut(**_summary(r)) for r in repo.list(MAX_REPORTS)]
+            total = repo.count(request_id=request_id)
+            records = repo.list(
+                limit=limit, offset=offset, request_id=request_id,
+            )
+            response.headers["X-Total-Count"] = str(total)
+            return [ReportOut(**_summary(r)) for r in records]
         except Exception:  # noqa: BLE001 - degrade to memory, never 500
             logger.warning(
                 "report list could not be read from PostgreSQL; "
                 "falling back to the in-memory store",
                 exc_info=True,
             )
+
     ordered = sorted(_reports.values(), key=lambda r: r["seq"], reverse=True)
-    return [ReportOut(**_summary(r)) for r in ordered]
+    if request_id:
+        ordered = [r for r in ordered if r.get("request_id") == request_id]
+    response.headers["X-Total-Count"] = str(len(ordered))
+    window = ordered[offset:]
+    if limit is not None:
+        window = window[:limit]
+    return [ReportOut(**_summary(r)) for r in window]
 
 
 @router.get("/reports/{report_id}", response_model=ReportDetail)
