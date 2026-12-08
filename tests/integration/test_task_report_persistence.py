@@ -384,7 +384,7 @@ class TestAlembicPersistenceMigration:
         report_columns = {c["name"] for c in inspector.get_columns("reports")}
         assert report_columns == {
             "id", "seq", "title", "question", "request_id", "created_at",
-            "format", "markdown", "content_chars", "evidence_count",
+            "format", "markdown", "object_key", "content_chars", "evidence_count",
             "supported_claims", "unsupported_claims", "conflicts",
         }
         assert "ix_reports_request_id" in {

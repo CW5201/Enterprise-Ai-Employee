@@ -321,6 +321,44 @@ class PersistenceSettings:
 
 
 @dataclass
+class ObjectStorageSettings:
+    """MinIO / S3-compatible report object storage (Phase 1.7).
+
+    Disabled by default: report Markdown stays in memory / PostgreSQL until a
+    deployment explicitly opts in.  Credentials come from the environment and
+    are never written to ``settings.yaml`` or logs.
+    """
+
+    enabled: bool = False
+    endpoint: str = "127.0.0.1:9000"
+    access_key: str = ""
+    secret_key: str = ""
+    bucket: str = "eae-reports"
+    secure: bool = False
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> ObjectStorageSettings:
+        return cls(
+            enabled=_as_bool(d.get("enabled"), cls.enabled),
+            endpoint=str(d.get("endpoint", cls.endpoint) or cls.endpoint).strip(),
+            access_key=str(d.get("access_key", "") or ""),
+            secret_key=str(d.get("secret_key", "") or ""),
+            bucket=str(d.get("bucket", cls.bucket) or cls.bucket).strip(),
+            secure=_as_bool(d.get("secure"), cls.secure),
+        )
+
+    @property
+    def configured(self) -> bool:
+        return bool(
+            self.enabled
+            and self.endpoint
+            and self.access_key
+            and self.secret_key
+            and self.bucket
+        )
+
+
+@dataclass
 class AuthSettings:
     """Local authentication / RBAC foundation (Phase 1.6).
 
@@ -368,6 +406,9 @@ class Settings:
     neo4j: Neo4jSettings = field(default_factory=Neo4jSettings)
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
     persistence: PersistenceSettings = field(default_factory=PersistenceSettings)
+    object_storage: ObjectStorageSettings = field(
+        default_factory=ObjectStorageSettings
+    )
     auth: AuthSettings = field(default_factory=AuthSettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
@@ -404,6 +445,9 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         neo4j=Neo4jSettings.from_dict(_section(settings_raw, "neo4j")),
         database=DatabaseSettings.from_dict(_section(settings_raw, "database")),
         persistence=PersistenceSettings.from_dict(_section(settings_raw, "persistence")),
+        object_storage=ObjectStorageSettings.from_dict(
+            _section(settings_raw, "object_storage")
+        ),
         auth=AuthSettings.from_dict(_section(settings_raw, "auth")),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),
@@ -451,6 +495,7 @@ def get_routing_rules(settings: Settings | None = None) -> RoutingRules:
 __all__ = [
     "AuthSettings",
     "DatabaseSettings",
+    "ObjectStorageSettings",
     "DuckDBSettings",
     "LLMSettings",
     "MilvusSettings",

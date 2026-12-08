@@ -144,6 +144,17 @@ persistence:
   report_store: ${REPORT_STORE_BACKEND:-memory}
   audit_store: ${AUDIT_STORE_BACKEND:-memory}
 
+# --- Report object storage (Phase 1.7) -------------------------------------
+# Disabled by default: reports stay in memory / PostgreSQL.  Enable after
+# starting the Compose minio service and running `python -m src.storage.seed`.
+object_storage:
+  enabled: ${MINIO_ENABLED:-false}
+  endpoint: ${MINIO_ENDPOINT:-127.0.0.1:9000}
+  access_key: ${MINIO_ACCESS_KEY:-}
+  secret_key: ${MINIO_SECRET_KEY:-}
+  bucket: ${MINIO_BUCKET:-eae-reports}
+  secure: ${MINIO_SECURE:-false}
+
 # --- Auth / RBAC (Phase 1.6) -----------------------------------------------
 # off      - no authentication (default; existing behaviour)
 # optional - anonymous requests pass, supplied tokens + permissions are checked

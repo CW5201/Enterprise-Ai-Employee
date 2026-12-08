@@ -47,6 +47,8 @@ dependencies = [
     "sqlalchemy==2.0.54",
     "alembic==1.20.0",
     "psycopg[binary]==3.3.5",
+    # Report object storage (Phase 1.7)
+    "minio==7.2.20",
     # Analysis / embedding / retrieval
     "pandas==2.3.3",
     "numpy==2.4.6",

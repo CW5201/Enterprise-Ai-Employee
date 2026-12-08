@@ -1,20 +1,23 @@
 # ---------------------------------------------------------------------------
-# Enterprise AI Employee - local infrastructure (Phase 1.5).
+# Enterprise AI Employee - local infrastructure.
 #
-# This file now provides the PostgreSQL instance used by the optional
-# Task / Report / Audit persistence backends (see PHASE1_1..1.4 reports).
-# Milvus / Neo4j / the API / frontend images remain future work (Phase 7) and
-# stay commented out below so nobody mistakes them for working services.
+# Provides the PostgreSQL instance used by the optional Task / Report / Audit
+# persistence backends (Phase 1.1-1.6) and the MinIO instance used by the
+# optional report object storage (Phase 1.7).  Milvus / Neo4j / the API /
+# frontend images remain future work (Phase 7) and stay commented out below so
+# nobody mistakes them for working services.
 #
 # Default behaviour of the application is unchanged: persistence backends are
-# ``memory`` unless explicitly switched to ``postgres``.
+# ``memory`` and report object storage is disabled unless explicitly enabled.
 #
 # Usage:
-#   cp .env.example .env          # set POSTGRES_PASSWORD
-#   docker compose -f docker/docker-compose.yml up -d postgres
+#   cp .env.example .env          # set POSTGRES_PASSWORD / MINIO_ROOT_PASSWORD
+#   docker compose -f docker/docker-compose.yml up -d postgres minio
 #   python -m alembic upgrade head
+#   python -m src.storage.seed
 #
-# The host port defaults to 55432 so it does not collide with a local 5432.
+# The host ports default to 55432 (PostgreSQL) and 9000/9001 (MinIO) so they do
+# not collide with local services.
 # ---------------------------------------------------------------------------
 
 name: enterprise-ai-employee
@@ -38,6 +41,25 @@ services:
       timeout: 5s
       retries: 20
 
+  minio:
+    image: ${MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
+    container_name: eae-minio
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-eae}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - ../data/minio:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/live || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
 # --- Future services (not consumed by the application yet) -----------------
 #
 #  redis:
@@ -45,16 +67,6 @@ services:
 #    container_name: eae-redis
 #    ports: ["${REDIS_HOST_PORT:-56379}:6379"]
 #    volumes: ["../data/redis:/data"]
-#
-#  minio:
-#    image: minio/minio:<pinned-release>
-#    container_name: eae-minio
-#    command: ["server", "/data", "--console-address", ":9001"]
-#    environment:
-#      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-eae}
-#      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
-#    ports: ["9000:9000", "9001:9001"]
-#    volumes: ["../data/minio:/data"]
 #
 #  api:
 #    build:

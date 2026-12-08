@@ -118,6 +118,7 @@ class ReportRecord(Base):
     conflicts: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0"),
     )
+    object_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
 
 class AuditRecord(Base):

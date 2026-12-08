@@ -438,7 +438,7 @@ AUDIT_STORE_BACKEND=postgres
 认证与 RBAC 基础默认关闭（`EAE_AUTH_MODE=off`），现有 API 行为不变。启用步骤：
 
 ```bash
-python -m alembic upgrade head          # 包含 0004_auth_rbac_foundation
+python -m alembic upgrade head          # 包含持久化 / Auth / 对象存储迁移
 
 export EAE_AUTH_MODE=optional           # off | optional | required
 export EAE_ADMIN_USERNAME=admin         # 仅 seed 使用，密码不要提交
@@ -466,6 +466,33 @@ EAE_AUTH_ACCESS_TTL_MINUTES=60
 
 > Phase 1.6 只提供认证 / 角色 / 权限基础，尚未按部门过滤 Task / Report /
 > Audit 数据；生产部署前仍需补齐数据隔离、密钥轮换与 TLS。
+
+### Phase 1.7 报告对象存储（MinIO，可选）
+
+默认关闭，报告 Markdown 仍保存在内存 / PostgreSQL。启用 MinIO：
+
+```bash
+# 1. 启动 MinIO（控制台 http://localhost:9001）
+docker compose -f docker/docker-compose.yml up -d minio
+
+# 2. 在 .env 中设置（密码只写本地，不提交）
+# MINIO_ENABLED=true
+# MINIO_ENDPOINT=127.0.0.1:9000
+# MINIO_ACCESS_KEY=eae
+# MINIO_SECRET_KEY=<same-as-MINIO_ROOT_PASSWORD>
+# MINIO_BUCKET=eae-reports
+# MINIO_ROOT_USER=eae
+# MINIO_ROOT_PASSWORD=<local-password>
+
+# 3. 创建 bucket（幂等）
+python -m src.storage.seed
+```
+
+- 新报告上传到 `reports/{report_id}.md`，`reports.object_key` 记录位置。
+- `GET /api/reports/{id}` 与 `/download` 优先从 MinIO 读取，MinIO 不可用时
+  自动回退到 PostgreSQL / 内存中的 Markdown 副本。
+- 上传 / 读取失败只记录日志，不会让已成功的任务或报告接口失败。
+- `MINIO_ENABLED=false`（默认）时行为与 Phase 1.6 完全一致。
 
 ## 15. Roadmap
 

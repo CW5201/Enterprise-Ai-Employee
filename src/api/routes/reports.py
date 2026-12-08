@@ -73,8 +73,60 @@ def _title(question: str) -> str:
 
 
 def _summary(record: dict[str, Any]) -> dict[str, Any]:
-    """Strip the Markdown body (and the ordering key) from a stored record."""
-    return {k: v for k, v in record.items() if k not in ("markdown", "seq")}
+    """Strip the Markdown body (and internal keys) from a stored record."""
+    return {
+        k: v
+        for k, v in record.items()
+        if k not in ("markdown", "seq", "object_key")
+    }
+
+
+def _object_store():
+    """Return the optional MinIO report object store (Phase 1.7)."""
+    from src.storage import get_report_object_store
+
+    return get_report_object_store()
+
+
+def _upload_report_object(record: dict[str, Any]) -> None:
+    """Best-effort upload of the Markdown body; DB / memory always keeps a copy."""
+    store = _object_store()
+    if store is None:
+        return
+    try:
+        record["object_key"] = store.put_report(
+            str(record["id"]), str(record.get("markdown", "")),
+        )
+    except Exception:  # noqa: BLE001 - object storage is optional
+        logger.warning(
+            "report %s could not be uploaded to object storage",
+            record.get("id"),
+            exc_info=True,
+        )
+
+
+def _markdown(record: dict[str, Any]) -> str:
+    """Prefer the object store, falling back to the persisted Markdown body."""
+    fallback = str(record.get("markdown") or "")
+    store = _object_store()
+    if store is None:
+        return fallback
+    from src.storage import report_object_key
+
+    key = record.get("object_key") or report_object_key(str(record["id"]))
+    try:
+        stored = store.get_report(str(key))
+    except Exception:  # noqa: BLE001 - degrade to the database copy
+        logger.warning(
+            "report %s could not be read from object storage",
+            record.get("id"),
+            exc_info=True,
+        )
+        return fallback
+    if stored is None:
+        return fallback
+    record["markdown"] = stored
+    return stored
 
 
 def _report_repository():
@@ -179,6 +231,7 @@ def record_run_report(
         "created_at": _now_iso(),
         "format": "markdown",
         "markdown": markdown,
+        "object_key": None,
         "content_chars": len(markdown),
         "evidence_count": len(items),
         "supported_claims": int(summary.get("supported_claims") or 0),
@@ -191,6 +244,7 @@ def record_run_report(
         oldest = min(_reports.values(), key=lambda r: r["seq"])
         _reports.pop(oldest["id"], None)
 
+    _upload_report_object(record)
     _mirror_report(record)
     return ReportOut(**_summary(record))
 
@@ -262,7 +316,7 @@ def list_reports(
 def get_report(report_id: str) -> ReportDetail:
     """Return one report including its assembled Markdown body."""
     record = _get(report_id)
-    return ReportDetail(**_summary(record), markdown=record["markdown"])
+    return ReportDetail(**_summary(record), markdown=_markdown(record))
 
 
 @router.get("/reports/{report_id}/download")
@@ -270,7 +324,7 @@ def download_report(report_id: str) -> PlainTextResponse:
     """Return the report as a downloadable Markdown file."""
     record = _get(report_id)
     return PlainTextResponse(
-        record["markdown"],
+        _markdown(record),
         media_type="text/markdown; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="report-{report_id[:8]}.md"',

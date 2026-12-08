@@ -41,6 +41,7 @@ duckdb==1.5.5
 sqlalchemy==2.0.54
 alembic==1.20.0
 psycopg[binary]==3.3.5
+minio==7.2.20
 
 # --- Data analysis ---------------------------------------------------------
 pandas==2.3.3

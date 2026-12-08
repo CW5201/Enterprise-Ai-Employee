@@ -57,6 +57,7 @@ class PostgresReportRepository:
             "created_at": format_timestamp(row.created_at),
             "format": row.format,
             "markdown": row.markdown,
+            "object_key": row.object_key,
             "content_chars": row.content_chars,
             "evidence_count": row.evidence_count,
             "supported_claims": row.supported_claims,
@@ -72,6 +73,11 @@ class PostgresReportRepository:
             "created_at": parse_timestamp(str(record["created_at"])),
             "format": str(record.get("format", "markdown"))[:16],
             "markdown": str(record.get("markdown", "")),
+            "object_key": (
+                str(record["object_key"])[:512]
+                if record.get("object_key") is not None
+                else None
+            ),
             "content_chars": int(record.get("content_chars") or 0),
             "evidence_count": int(record.get("evidence_count") or 0),
             "supported_claims": int(record.get("supported_claims") or 0),

@@ -197,10 +197,28 @@ def create_app() -> FastAPI:
         except Exception as exc:  # noqa: BLE001
             postgres_status = f"error: {exc}"
 
+        # Report object storage (Phase 1.7).  Disabled by default, so this is a
+        # no-op unless the deployment opts in.
+        object_storage_status = "not configured"
+        object_storage_info: dict[str, Any] = {}
+        try:
+            from src.storage import get_report_object_store
+
+            store = get_report_object_store()
+            if store is not None:
+                object_storage_info = store.health()
+                object_storage_status = (
+                    "ok" if object_storage_info.get("ok") else "offline"
+                )
+        except Exception as exc:  # noqa: BLE001
+            object_storage_status = f"error: {exc}"
+
         degraded = (
             "error" in milvus_status
             or postgres_status.startswith("offline:")
             or postgres_status.startswith("error:")
+            or object_storage_status.startswith("offline")
+            or object_storage_status.startswith("error")
         )
         return {
             "status": "degraded" if degraded else "ok",
@@ -211,6 +229,8 @@ def create_app() -> FastAPI:
             "database": db_status,
             "postgres": postgres_status,
             "postgres_details": postgres_info,
+            "object_storage": object_storage_status,
+            "object_storage_details": object_storage_info,
         }
 
     return app
