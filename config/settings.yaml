@@ -142,6 +142,7 @@ database:
 persistence:
   task_store: ${TASK_STORE_BACKEND:-memory}
   report_store: ${REPORT_STORE_BACKEND:-memory}
+  audit_store: ${AUDIT_STORE_BACKEND:-memory}
 
 # --- Analysis (controlled Pandas / NumPy functions only) -------------------
 analysis:

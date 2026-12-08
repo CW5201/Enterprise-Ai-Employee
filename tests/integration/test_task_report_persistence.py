@@ -1,4 +1,4 @@
-"""Phase 1.2 real-PostgreSQL tests: Task / Report persistence.
+"""Phase 1.2 / 1.4 real-PostgreSQL tests: Task / Report / Audit persistence.
 
 Run with a real database only (same guard as Phase 1.1)::
 
@@ -29,6 +29,7 @@ from sqlalchemy import inspect, text
 from src.core.config_loader import DatabaseSettings, get_settings
 from src.db.config import build_database_url
 from src.db.database import Database, reset_database
+from src.db.repositories.audit_repository import PostgresAuditRepository
 from src.db.repositories.report_repository import PostgresReportRepository
 from src.db.repositories.task_repository import PostgresTaskRepository
 
@@ -82,6 +83,7 @@ def migrated(database: Database, alembic_cfg: Config):
     with database.engine.begin() as connection:
         connection.execute(text("DELETE FROM tasks"))
         connection.execute(text("DELETE FROM reports"))
+        connection.execute(text("DELETE FROM audit_logs"))
     return database
 
 
@@ -134,6 +136,32 @@ def _report_record(
         "supported_claims": 1,
         "unsupported_claims": 0,
         "conflicts": 0,
+    }
+
+
+def _audit_record(
+    audit_pk: str,
+    *,
+    seq_offset: int = 0,
+    request_id: str = "req-1",
+    tool: str = "sql",
+    ok: bool = True,
+    error: str | None = None,
+    payload: dict | None = None,
+) -> dict:
+    return {
+        "id": audit_pk,
+        "seq": seq_offset,
+        "request_id": request_id,
+        "question": f"question {audit_pk}",
+        "tool": tool,
+        "ok": ok,
+        "error": error,
+        "evidence_ref": f"ev-{audit_pk}",
+        "duration_ms": 1.5,
+        "audit_id": f"{request_id}-step{seq_offset}",
+        "input": payload or {"sql": "SELECT 1"},
+        "created_at": _ts(seq_offset),
     }
 
 
@@ -207,10 +235,143 @@ class TestReportRepository:
 
 
 @pytest.mark.integration
+class TestAuditRepository:
+    def test_add_list_get_and_filters(self, migrated: Database) -> None:
+        repo = PostgresAuditRepository(migrated)
+        repo.add_many([
+            _audit_record("a1", seq_offset=1, request_id="req-a", tool="sql"),
+            _audit_record(
+                "a2", seq_offset=2, request_id="req-a", tool="rag",
+                ok=False, error="retrieval failed",
+            ),
+            _audit_record("a3", seq_offset=3, request_id="req-b", tool="sql"),
+        ])
+
+        assert [r["id"] for r in repo.list()] == ["a3", "a2", "a1"]
+        assert [r["id"] for r in repo.list(request_id="req-a")] == ["a2", "a1"]
+        assert [r["id"] for r in repo.list(tool="sql")] == ["a3", "a1"]
+        assert [r["id"] for r in repo.list(ok=False)] == ["a2"]
+        assert [r["id"] for r in repo.list(limit=1, offset=1)] == ["a2"]
+
+        assert repo.count() == 3
+        assert repo.count(request_id="req-a") == 2
+        assert repo.count(tool="sql") == 2
+        assert repo.count(ok=False) == 1
+
+        row = repo.get("a1")
+        assert row is not None
+        assert row["input"] == {"sql": "SELECT 1"}
+        assert row["created_at"] == _ts(1)
+        assert row["audit_id"] == "req-a-step1"
+
+    def test_prune_keeps_newest_rows(self, migrated: Database) -> None:
+        repo = PostgresAuditRepository(migrated)
+        for i in range(5):
+            repo.add_many([_audit_record(f"a{i}", seq_offset=i)])
+        repo.prune(3)
+
+        assert [r["id"] for r in repo.list()] == ["a4", "a3", "a2"]
+        assert repo.get("a0") is None
+
+
+@pytest.mark.integration
+class TestApiAuditWithPostgres:
+    def test_records_survive_memory_clear_and_are_queryable(
+        self, migrated: Database, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("EAE_RAG_BACKEND", "fake")
+        monkeypatch.setenv("AUDIT_STORE_BACKEND", "postgres")
+
+        import src.api.main as main_module
+        from src.api.routes import audit as audit_route
+
+        monkeypatch.setattr(main_module, "_create_employee", lambda: object())
+
+        from fastapi.testclient import TestClient
+
+        audit_route._audit_logs.clear()
+        audit_route._audit_seq = 0
+
+        with TestClient(main_module.create_app()) as client:
+            added = audit_route.record_tool_calls(
+                request_id="req-audit",
+                question="审计持久化",
+                tool_calls=[
+                    {"tool": "sql", "ok": True, "input": {"sql": "SELECT 1"},
+                     "duration_ms": 2.0, "audit_id": "req-audit-step1"},
+                    {"tool": "rag", "ok": False, "error": "down",
+                     "input": {"query": "政策"}, "duration_ms": 0.5,
+                     "audit_id": "req-audit-step2"},
+                ],
+            )
+            assert added == 2
+
+            # Simulate a restart: memory empty, PostgreSQL still has rows.
+            audit_route._audit_logs.clear()
+            audit_route._audit_seq = 0
+
+            listing = client.get(
+                "/api/audit", params={"request_id": "req-audit"},
+            )
+            assert listing.status_code == 200
+            assert listing.headers["X-Total-Count"] == "2"
+            assert [r["tool"] for r in listing.json()] == ["rag", "sql"]
+            assert "input" not in listing.json()[0]
+
+            failed = client.get("/api/audit", params={"ok": "false"})
+            assert [r["tool"] for r in failed.json()] == ["rag"]
+
+            detail_id = listing.json()[0]["id"]
+            detail = client.get(f"/api/audit/{detail_id}")
+            assert detail.status_code == 200
+            assert detail.json()["input"] == {"query": "政策"}
+
+    def test_database_failure_falls_back_to_memory(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from src.api.routes import audit as audit_route
+
+        class _BrokenRepo:
+            def add_many(self, records: list[dict]) -> None:
+                raise RuntimeError("database down")
+
+            def list(self, *args, **kwargs) -> list[dict]:
+                raise RuntimeError("database down")
+
+            def count(self, *args, **kwargs) -> int:
+                raise RuntimeError("database down")
+
+            def get(self, record_id: str) -> dict | None:
+                raise RuntimeError("database down")
+
+            def prune(self, max_rows: int) -> None:
+                raise RuntimeError("database down")
+
+        audit_route._audit_logs.clear()
+        audit_route._audit_seq = 0
+        audit_route.record_tool_calls(
+            request_id="req-mem",
+            question="内存回退",
+            tool_calls=[
+                {"tool": "sql", "ok": True, "input": {"sql": "SELECT 1"}},
+            ],
+        )
+
+        monkeypatch.setattr(audit_route, "_audit_repository", lambda: _BrokenRepo())
+        response = Response()
+        records = audit_route.list_audit(
+            response, limit=None, offset=0, request_id=None, tool=None, ok=None,
+        )
+        assert [r.tool for r in records] == ["sql"]
+        assert response.headers["X-Total-Count"] == "1"
+        assert audit_route.get_audit(records[0].id).tool == "sql"
+
+
+@pytest.mark.integration
 class TestAlembicPersistenceMigration:
     def test_persistence_tables_and_columns(self, migrated: Database) -> None:
         inspector = inspect(migrated.engine)
-        assert {"tasks", "reports", "system_metadata"} <= set(
+        assert {"tasks", "reports", "audit_logs", "system_metadata"} <= set(
             inspector.get_table_names()
         )
         task_columns = {c["name"] for c in inspector.get_columns("tasks")}
@@ -227,6 +388,14 @@ class TestAlembicPersistenceMigration:
         assert "ix_reports_request_id" in {
             i["name"] for i in inspector.get_indexes("reports")
         }
+        audit_columns = {c["name"] for c in inspector.get_columns("audit_logs")}
+        assert audit_columns == {
+            "id", "seq", "request_id", "question", "tool", "ok", "error",
+            "evidence_ref", "duration_ms", "audit_id", "input", "created_at",
+        }
+        assert "ix_audit_logs_request_id" in {
+            i["name"] for i in inspector.get_indexes("audit_logs")
+        }
 
     def test_downgrade_to_phase_1_1_and_back(
         self, migrated: Database, alembic_cfg: Config,
@@ -235,11 +404,12 @@ class TestAlembicPersistenceMigration:
         tables = set(inspect(migrated.engine).get_table_names())
         assert "tasks" not in tables
         assert "reports" not in tables
+        assert "audit_logs" not in tables
         assert "system_metadata" in tables
 
         command.upgrade(alembic_cfg, "head")
         tables = set(inspect(migrated.engine).get_table_names())
-        assert {"tasks", "reports"} <= tables
+        assert {"tasks", "reports", "audit_logs"} <= tables
 
     def test_metadata_and_migrations_are_in_sync(
         self, migrated: Database, alembic_cfg: Config,

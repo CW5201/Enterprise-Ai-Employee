@@ -8,6 +8,7 @@ Phase 6 routes:
 - GET  /api/knowledge/*   - knowledge base document listing
 - GET  /api/graph/*       - Neo4j entity / relation queries
 - GET  /api/reports       - report listing
+- GET  /api/audit         - tool-call audit ledger
 - GET  /api/evaluation/*  - evaluation summary
 - GET  /api/analytics/*   - BI aggregations over DuckDB
 """
@@ -21,6 +22,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routes.analytics import router as analytics_router
+from src.api.routes.audit import router as audit_router
 from src.api.routes.chat import ChatRequest, ChatResponse
 from src.api.routes.chat import router as chat_router
 from src.api.routes.chat_stream import router as chat_stream_router
@@ -82,6 +84,8 @@ def create_app() -> FastAPI:
     app.include_router(graph_router, prefix="/api")
     app.include_router(reports_router, prefix="/api")
     app.include_router(analytics_router, prefix="/api")
+    # Phase 1.4
+    app.include_router(audit_router, prefix="/api")
     # Phase 6.6
     app.include_router(evaluation_router, prefix="/api")
 

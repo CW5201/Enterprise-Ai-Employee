@@ -159,7 +159,7 @@ class TestAlembicMigrations:
             revisions = connection.execute(
                 text("SELECT version_num FROM alembic_version")
             ).scalars().all()
-            assert revisions == ["0002_task_report_persistence"]
+            assert revisions == ["0003_tool_audit_persistence"]
 
     def test_metadata_and_migration_are_in_sync(
         self, migrated: Database, alembic_cfg: Config,

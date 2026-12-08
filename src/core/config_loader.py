@@ -295,16 +295,17 @@ class DatabaseSettings:
 
 @dataclass
 class PersistenceSettings:
-    """Task / Report persistence backend selection (Phase 1.2).
+    """Task / Report / Audit persistence backend selection (Phase 1.2 / 1.4).
 
     ``memory`` keeps the Phase 6 behaviour exactly (process-local dicts).
     ``postgres`` mirrors writes to PostgreSQL and prefers PostgreSQL reads,
-    falling back to memory if the database is unavailable.  Both default to
+    falling back to memory if the database is unavailable.  All default to
     ``memory`` so an existing deployment is unaffected until it opts in.
     """
 
     task_store: str = "memory"
     report_store: str = "memory"
+    audit_store: str = "memory"
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> PersistenceSettings:
@@ -312,6 +313,9 @@ class PersistenceSettings:
             task_store=str(d.get("task_store", cls.task_store) or cls.task_store).strip().lower(),
             report_store=str(
                 d.get("report_store", cls.report_store) or cls.report_store
+            ).strip().lower(),
+            audit_store=str(
+                d.get("audit_store", cls.audit_store) or cls.audit_store
             ).strip().lower(),
         )
 

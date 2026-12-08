@@ -40,6 +40,7 @@ from src.api.redaction import (
     strip_raw_content,
     to_plain,
 )
+from src.api.routes.audit import record_tool_calls
 from src.api.routes.chat import ChatRequest
 from src.api.routes.reports import record_run_report, should_record_report
 from src.api.routes.tasks import record_task, task_status_for_run
@@ -314,6 +315,21 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                 )
             except Exception:  # noqa: BLE001
                 logger.exception("failed to record streamed run in task history")
+
+            # Phase 1.4: persist the same redacted tool-call ledger the
+            # completed event exposes.  Best-effort; never breaks the stream.
+            try:
+                record_tool_calls(
+                    request_id=str(
+                        final_state.get("request_id") or body.request_id or ""
+                    ),
+                    question=text,
+                    tool_calls=_strip_raw_content(
+                        _to_plain(final_state.get("tool_calls", []))
+                    ),
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("failed to record tool audit for streamed run")
 
             yield _sse_event({
                 "type": "completed",

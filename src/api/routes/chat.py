@@ -23,6 +23,7 @@ from src.api.redaction import (
     strip_raw_content,
     to_plain,
 )
+from src.api.routes.audit import record_tool_calls
 from src.api.routes.reports import record_run_report, should_record_report
 from src.api.routes.tasks import record_task, task_status_for_run
 from src.core.state import AgentState
@@ -144,6 +145,17 @@ def chat(request: Request, body: ChatRequest) -> dict[str, Any]:
         )
     except Exception:  # noqa: BLE001
         logger.exception("failed to record run in task history (request %s)", payload["request_id"])
+
+    # Phase 1.4: persist the same redacted tool-call ledger the response
+    # exposes.  Best-effort, like report/task recording.
+    try:
+        record_tool_calls(
+            request_id=str(payload["request_id"] or ""),
+            question=text,
+            tool_calls=tool_calls,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("failed to record tool audit (request %s)", payload["request_id"])
 
     return payload
 

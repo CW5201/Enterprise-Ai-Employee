@@ -18,9 +18,10 @@ from src.db.database import (
     reset_database,
     session_scope,
 )
-from src.db.models import ReportRecord, SystemMetadata, TaskRecord
+from src.db.models import AuditRecord, ReportRecord, SystemMetadata, TaskRecord
 
 __all__ = [
+    "AuditRecord",
     "Base",
     "Database",
     "ReportRecord",

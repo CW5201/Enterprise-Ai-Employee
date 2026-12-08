@@ -1,9 +1,10 @@
-"""PostgreSQL models (Phase 1.1 / 1.2).
+"""PostgreSQL models (Phase 1.1 / 1.2 / 1.4).
 
 Phase 1.1 added the technical ``system_metadata`` table.  Phase 1.2 adds the
 first business-adjacent persistence tables — ``tasks`` and ``reports`` — that
 mirror the process-local stores in ``src/api/routes`` when the
-``persistence.*_store`` switch is set to ``postgres``.
+``persistence.*_store`` switch is set to ``postgres``.  Phase 1.4 adds
+``audit_logs``, the persistent tool-call audit ledger.
 
 No other business table is part of these phases.
 """
@@ -14,6 +15,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     Float,
     Identity,
@@ -117,4 +119,39 @@ class ReportRecord(Base):
     )
 
 
-__all__ = ["ReportRecord", "SystemMetadata", "TaskRecord"]
+class AuditRecord(Base):
+    """Persisted tool-call audit row (Phase 1.4).
+
+    One row per tool invocation from the authoritative ``tool_calls`` ledger
+    that every run produces.  ``input`` is stored as JSON text and already
+    passes through the same response redaction as the chat endpoints, so raw
+    SQL rows / chunk bodies are never persisted here.
+    """
+
+    __tablename__ = "audit_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    seq: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=False), nullable=False, unique=True,
+    )
+    request_id: Mapped[str] = mapped_column(
+        String(128), nullable=False, index=True,
+    )
+    question: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''"),
+    )
+    tool: Mapped[str] = mapped_column(String(64), nullable=False)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence_ref: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    duration_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    audit_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    input: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default=text("'{}'"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+
+
+__all__ = ["AuditRecord", "ReportRecord", "SystemMetadata", "TaskRecord"]
