@@ -433,7 +433,39 @@ AUDIT_STORE_BACKEND=postgres
   可跨重启保留。
 - 数据库不可用时读取自动回退内存，写入失败只记录日志，不会让已成功的任务失败。
 
-> 审计接口当前与其余 API 一样没有登录 / RBAC；生产部署前必须先补齐访问控制。
+### Phase 1 Auth / RBAC（可选）
+
+认证与 RBAC 基础默认关闭（`EAE_AUTH_MODE=off`），现有 API 行为不变。启用步骤：
+
+```bash
+python -m alembic upgrade head          # 包含 0004_auth_rbac_foundation
+
+export EAE_AUTH_MODE=optional           # off | optional | required
+export EAE_ADMIN_USERNAME=admin         # 仅 seed 使用，密码不要提交
+export EAE_ADMIN_PASSWORD='<local-password>'
+python -m src.auth.seed                 # 幂等：权限 / 角色 / 管理员
+```
+
+```dotenv
+EAE_AUTH_MODE=optional                  # off 默认；required 强制所有 /api/* 登录
+EAE_AUTH_ACCESS_TTL_MINUTES=60
+```
+
+- `POST /api/auth/login` → `{access_token, token_type, expires_at, user}`；
+  token 为不透明随机串，数据库只保存 SHA-256 哈希。
+- `GET /api/auth/me`、`POST /api/auth/refresh`（轮换）、`POST /api/auth/logout`
+  （服务端吊销，真实登出）。
+- 内置角色：`admin`（全部权限）、`auditor`（tasks/reports/audit 只读）、
+  `employee`（提交任务 + 读任务/报告）。权限码：`tasks:read`、`tasks:write`、
+  `reports:read`、`audit:read`、`admin:users`。
+- `/api/audit*` 需要 `audit:read`；`admin` 超级用户自动放行。
+- `off`/`optional` 模式下匿名请求仍可访问旧 API；`/api/auth/me` 与
+  `/api/auth/logout` 始终要求有效 token。`required` 模式下所有 `/api/*`
+  （除 `login` / `refresh`）均要求有效 token；`/health`、`/docs`、
+  `/redoc`、`/openapi.json` 不受影响。
+
+> Phase 1.6 只提供认证 / 角色 / 权限基础，尚未按部门过滤 Task / Report /
+> Audit 数据；生产部署前仍需补齐数据隔离、密钥轮换与 TLS。
 
 ## 15. Roadmap
 

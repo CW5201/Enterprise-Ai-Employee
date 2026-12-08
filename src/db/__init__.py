@@ -18,15 +18,34 @@ from src.db.database import (
     reset_database,
     session_scope,
 )
-from src.db.models import AuditRecord, ReportRecord, SystemMetadata, TaskRecord
+from src.db.models import (
+    AuditRecord,
+    AuthSessionRecord,
+    DepartmentRecord,
+    PermissionRecord,
+    ReportRecord,
+    RolePermissionRecord,
+    RoleRecord,
+    SystemMetadata,
+    TaskRecord,
+    UserRecord,
+    UserRoleRecord,
+)
 
 __all__ = [
     "AuditRecord",
+    "AuthSessionRecord",
     "Base",
     "Database",
+    "DepartmentRecord",
+    "PermissionRecord",
     "ReportRecord",
+    "RolePermissionRecord",
+    "RoleRecord",
     "SystemMetadata",
     "TaskRecord",
+    "UserRecord",
+    "UserRoleRecord",
     "database_health",
     "get_database",
     "reset_database",

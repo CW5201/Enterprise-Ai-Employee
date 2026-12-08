@@ -144,6 +144,14 @@ persistence:
   report_store: ${REPORT_STORE_BACKEND:-memory}
   audit_store: ${AUDIT_STORE_BACKEND:-memory}
 
+# --- Auth / RBAC (Phase 1.6) -----------------------------------------------
+# off      - no authentication (default; existing behaviour)
+# optional - anonymous requests pass, supplied tokens + permissions are checked
+# required - every non-exempt /api/* request needs a valid bearer token
+auth:
+  mode: ${EAE_AUTH_MODE:-off}
+  access_ttl_minutes: ${EAE_AUTH_ACCESS_TTL_MINUTES:-60}
+
 # --- Analysis (controlled Pandas / NumPy functions only) -------------------
 analysis:
   max_rows_scanned: 200000

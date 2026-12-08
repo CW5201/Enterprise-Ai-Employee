@@ -21,10 +21,11 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from src.api.redaction import to_plain
+from src.auth.dependencies import require_permission
 
 logger = logging.getLogger("eae.api.audit")
 
@@ -173,7 +174,11 @@ def record_tool_calls(
     return len(rows)
 
 
-@router.get("/audit", response_model=list[AuditOut])
+@router.get(
+    "/audit",
+    response_model=list[AuditOut],
+    dependencies=[Depends(require_permission("audit:read"))],
+)
 def list_audit(
     response: Response,
     limit: int | None = Query(default=None, ge=1, le=MAX_AUDIT),
@@ -221,7 +226,11 @@ def list_audit(
     return [_to_out(r) for r in window]
 
 
-@router.get("/audit/{audit_pk}", response_model=AuditDetail)
+@router.get(
+    "/audit/{audit_pk}",
+    response_model=AuditDetail,
+    dependencies=[Depends(require_permission("audit:read"))],
+)
 def get_audit(audit_pk: str) -> AuditDetail:
     """Return one audit record including its redacted tool input."""
     repo = _audit_repository()

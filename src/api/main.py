@@ -18,11 +18,12 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routes.analytics import router as analytics_router
 from src.api.routes.audit import router as audit_router
+from src.api.routes.auth import router as auth_router
 from src.api.routes.chat import ChatRequest, ChatResponse
 from src.api.routes.chat import router as chat_router
 from src.api.routes.chat_stream import router as chat_stream_router
@@ -31,6 +32,7 @@ from src.api.routes.graph import router as graph_router
 from src.api.routes.knowledge import router as knowledge_router
 from src.api.routes.reports import router as reports_router
 from src.api.routes.tasks import router as tasks_router
+from src.auth.dependencies import require_authenticated
 from src.core.exceptions import RetrievalError
 from src.graph.builder import DigitalEmployee
 
@@ -74,20 +76,45 @@ def create_app() -> FastAPI:
     app.state.employee = _create_employee()
 
     # Phase 2 / 6.1
-    app.include_router(chat_router, prefix="/api")
+    app.include_router(
+        chat_router, prefix="/api", dependencies=[Depends(require_authenticated)],
+    )
     # Phase 6.2
-    app.include_router(tasks_router, prefix="/api")
+    app.include_router(
+        tasks_router, prefix="/api", dependencies=[Depends(require_authenticated)],
+    )
     # Phase 6.3
-    app.include_router(chat_stream_router, prefix="/api")
+    app.include_router(
+        chat_stream_router, prefix="/api",
+        dependencies=[Depends(require_authenticated)],
+    )
     # Phase 6.5
-    app.include_router(knowledge_router, prefix="/api")
-    app.include_router(graph_router, prefix="/api")
-    app.include_router(reports_router, prefix="/api")
-    app.include_router(analytics_router, prefix="/api")
+    app.include_router(
+        knowledge_router, prefix="/api",
+        dependencies=[Depends(require_authenticated)],
+    )
+    app.include_router(
+        graph_router, prefix="/api", dependencies=[Depends(require_authenticated)],
+    )
+    app.include_router(
+        reports_router, prefix="/api",
+        dependencies=[Depends(require_authenticated)],
+    )
+    app.include_router(
+        analytics_router, prefix="/api",
+        dependencies=[Depends(require_authenticated)],
+    )
     # Phase 1.4
-    app.include_router(audit_router, prefix="/api")
+    app.include_router(
+        audit_router, prefix="/api", dependencies=[Depends(require_authenticated)],
+    )
     # Phase 6.6
-    app.include_router(evaluation_router, prefix="/api")
+    app.include_router(
+        evaluation_router, prefix="/api",
+        dependencies=[Depends(require_authenticated)],
+    )
+    # Phase 1.6 - login / refresh must stay reachable without a token.
+    app.include_router(auth_router, prefix="/api")
 
     @app.get("/health")
     def health() -> dict[str, Any]:

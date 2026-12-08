@@ -371,9 +371,11 @@ class TestApiAuditWithPostgres:
 class TestAlembicPersistenceMigration:
     def test_persistence_tables_and_columns(self, migrated: Database) -> None:
         inspector = inspect(migrated.engine)
-        assert {"tasks", "reports", "audit_logs", "system_metadata"} <= set(
-            inspector.get_table_names()
-        )
+        assert {
+            "tasks", "reports", "audit_logs", "system_metadata",
+            "departments", "users", "roles", "permissions",
+            "role_permissions", "user_roles", "auth_sessions",
+        } <= set(inspector.get_table_names())
         task_columns = {c["name"] for c in inspector.get_columns("tasks")}
         assert task_columns == {
             "id", "seq", "question", "status", "route", "answer",
@@ -396,6 +398,15 @@ class TestAlembicPersistenceMigration:
         assert "ix_audit_logs_request_id" in {
             i["name"] for i in inspector.get_indexes("audit_logs")
         }
+        assert {c["name"] for c in inspector.get_columns("users")} == {
+            "id", "username", "email", "password_hash", "display_name",
+            "department_id", "status", "is_superuser", "created_at",
+            "last_login_at",
+        }
+        assert {c["name"] for c in inspector.get_columns("auth_sessions")} == {
+            "id", "user_id", "token_hash", "expires_at", "revoked_at",
+            "created_at",
+        }
 
     def test_downgrade_to_phase_1_1_and_back(
         self, migrated: Database, alembic_cfg: Config,
@@ -405,11 +416,13 @@ class TestAlembicPersistenceMigration:
         assert "tasks" not in tables
         assert "reports" not in tables
         assert "audit_logs" not in tables
+        assert "auth_sessions" not in tables
+        assert "users" not in tables
         assert "system_metadata" in tables
 
         command.upgrade(alembic_cfg, "head")
         tables = set(inspect(migrated.engine).get_table_names())
-        assert {"tasks", "reports", "audit_logs"} <= tables
+        assert {"tasks", "reports", "audit_logs", "auth_sessions", "users"} <= tables
 
     def test_metadata_and_migrations_are_in_sync(
         self, migrated: Database, alembic_cfg: Config,

@@ -321,6 +321,42 @@ class PersistenceSettings:
 
 
 @dataclass
+class AuthSettings:
+    """Local authentication / RBAC foundation (Phase 1.6).
+
+    ``mode`` controls enforcement:
+
+    - ``off``      — no authentication required (default; existing behaviour)
+    - ``optional`` — anonymous requests pass, but a supplied token is validated
+                     and permission checks still apply
+    - ``required`` — every non-exempt ``/api/*`` request needs a valid token
+
+    Phase 1.6 uses opaque bearer tokens stored as SHA-256 hashes in PostgreSQL;
+    the surface is OIDC/JWT-ready but does not add a crypto dependency.
+    """
+
+    mode: str = "off"
+    access_ttl_minutes: int = 60
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> AuthSettings:
+        mode = str(d.get("mode", cls.mode) or cls.mode).strip().lower()
+        if mode not in {"off", "optional", "required"}:
+            mode = "off"
+        return cls(
+            mode=mode,
+            access_ttl_minutes=int(
+                d.get("access_ttl_minutes", cls.access_ttl_minutes)
+                or cls.access_ttl_minutes
+            ),
+        )
+
+    @property
+    def enabled(self) -> bool:
+        return self.mode != "off"
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -332,6 +368,7 @@ class Settings:
     neo4j: Neo4jSettings = field(default_factory=Neo4jSettings)
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
     persistence: PersistenceSettings = field(default_factory=PersistenceSettings)
+    auth: AuthSettings = field(default_factory=AuthSettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -367,6 +404,7 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         neo4j=Neo4jSettings.from_dict(_section(settings_raw, "neo4j")),
         database=DatabaseSettings.from_dict(_section(settings_raw, "database")),
         persistence=PersistenceSettings.from_dict(_section(settings_raw, "persistence")),
+        auth=AuthSettings.from_dict(_section(settings_raw, "auth")),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),
         raw=settings_raw,
@@ -411,6 +449,7 @@ def get_routing_rules(settings: Settings | None = None) -> RoutingRules:
 
 
 __all__ = [
+    "AuthSettings",
     "DatabaseSettings",
     "DuckDBSettings",
     "LLMSettings",
