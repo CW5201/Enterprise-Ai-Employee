@@ -56,6 +56,8 @@ class TaskRepository(Protocol):
         *,
         status: str | None = None,
         route: str | None = None,
+        department_id: str | None = None,
+        department_scoped: bool = False,
     ) -> list[dict[str, Any]]: ...
 
     def count(
@@ -63,6 +65,8 @@ class TaskRepository(Protocol):
         *,
         status: str | None = None,
         route: str | None = None,
+        department_id: str | None = None,
+        department_scoped: bool = False,
     ) -> int: ...
 
     def prune(self, max_rows: int) -> None: ...
@@ -82,6 +86,7 @@ class PostgresTaskRepository:
         return {
             "id": row.id,
             "seq": row.seq,
+            "department_id": row.department_id,
             "question": row.question,
             "status": row.status,
             "route": row.route,
@@ -95,6 +100,11 @@ class PostgresTaskRepository:
 
     def upsert(self, record: dict[str, Any]) -> None:
         values: dict[str, Any] = {
+            "department_id": (
+                str(record["department_id"])
+                if record.get("department_id") is not None
+                else None
+            ),
             "question": str(record.get("question", "")),
             "status": str(record.get("status", ""))[:64],
             "route": str(record.get("route", ""))[:64],
@@ -127,12 +137,21 @@ class PostgresTaskRepository:
         *,
         status: str | None = None,
         route: str | None = None,
+        department_id: str | None = None,
+        department_scoped: bool = False,
     ) -> list[dict[str, Any]]:
         statement = select(TaskRecord).order_by(TaskRecord.seq.desc())
         if status:
             statement = statement.where(TaskRecord.status == status)
         if route:
             statement = statement.where(TaskRecord.route == route)
+        if department_scoped:
+            if department_id is None:
+                statement = statement.where(TaskRecord.department_id.is_(None))
+            else:
+                statement = statement.where(
+                    TaskRecord.department_id == department_id
+                )
         if offset:
             statement = statement.offset(offset)
         if limit is not None:
@@ -146,12 +165,21 @@ class PostgresTaskRepository:
         *,
         status: str | None = None,
         route: str | None = None,
+        department_id: str | None = None,
+        department_scoped: bool = False,
     ) -> int:
         statement = select(func.count()).select_from(TaskRecord)
         if status:
             statement = statement.where(TaskRecord.status == status)
         if route:
             statement = statement.where(TaskRecord.route == route)
+        if department_scoped:
+            if department_id is None:
+                statement = statement.where(TaskRecord.department_id.is_(None))
+            else:
+                statement = statement.where(
+                    TaskRecord.department_id == department_id
+                )
         with self.database.session_scope() as session:
             return int(session.scalar(statement) or 0)
 

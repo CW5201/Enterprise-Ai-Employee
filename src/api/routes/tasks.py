@@ -16,8 +16,11 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
+
+from src.auth.dependencies import CurrentUser, require_permission
+from src.auth.scope import DataScope, department_for_write
 
 logger = logging.getLogger("eae.api.tasks")
 
@@ -108,6 +111,7 @@ def record_task(
     answer: str = "",
     latency_ms: float | None = None,
     task_id: str | None = None,
+    department_id: str | None = None,
 ) -> TaskOut:
     """Store one finished run in the task history.
 
@@ -116,6 +120,7 @@ def record_task(
     record: dict[str, Any] = {
         "id": task_id or str(uuid.uuid4()),
         "seq": _next_seq(),
+        "department_id": department_id,
         "question": question,
         "status": status,
         "created_at": _now_iso(),
@@ -146,8 +151,15 @@ def task_status_for_run(*, status: str, answer: str) -> str:
     return "failed"
 
 
-@router.post("/tasks", response_model=TaskOut, status_code=201)
-def create_task(body: dict[str, Any], request: Request) -> TaskOut:
+@router.post(
+    "/tasks",
+    response_model=TaskOut,
+    status_code=201,
+    dependencies=[Depends(require_permission("tasks:write"))],
+)
+def create_task(
+    body: dict[str, Any], request: Request, user: CurrentUser = None,
+) -> TaskOut:
     """Submit an enterprise task, run it, store the result."""
     from src.api.routes.chat import ChatRequest
     from src.api.routes.chat import chat as _run_chat
@@ -169,6 +181,7 @@ def create_task(body: dict[str, Any], request: Request) -> TaskOut:
     record: dict[str, Any] = {
         "id": task_id,
         "seq": _next_seq(),
+        "department_id": department_for_write(user),
         "question": question,
         "status": "running",
         "created_at": now,
@@ -182,7 +195,7 @@ def create_task(body: dict[str, Any], request: Request) -> TaskOut:
     _mirror_task(record)
 
     try:
-        result = _run_chat(request, ChatRequest(message=question, request_id=task_id))
+        result = _run_chat(request, ChatRequest(message=question, request_id=task_id), user=user)
     except Exception:  # noqa: BLE001
         # chat() records the finished run itself via record_task(); this
         # fallback only covers a crash that happened before that point.
@@ -209,13 +222,18 @@ def create_task(body: dict[str, Any], request: Request) -> TaskOut:
     return _to_out(final)
 
 
-@router.get("/tasks", response_model=list[TaskOut])
+@router.get(
+    "/tasks",
+    response_model=list[TaskOut],
+    dependencies=[Depends(require_permission("tasks:read"))],
+)
 def list_tasks(
     response: Response,
     limit: int | None = Query(default=None, ge=1, le=MAX_TASKS),
     offset: int = Query(default=0, ge=0),
     status: str | None = Query(default=None),
     route: str | None = Query(default=None),
+    user: CurrentUser = None,
 ) -> list[TaskOut]:
     """Return submitted tasks, newest first.
 
@@ -227,13 +245,23 @@ def list_tasks(
     With the PostgreSQL backend enabled, reads prefer the database (so the
     history survives a restart) and fall back to the in-memory store if the
     database is unavailable.
+
+    Authenticated non-admin callers only see their own department
+    (Phase 1.8); anonymous legacy callers and administrators see everything.
     """
+    scope = DataScope.for_user(user)
     repo = _task_repository()
     if repo is not None:
         try:
-            total = repo.count(status=status, route=route)
+            total = repo.count(
+                status=status, route=route,
+                department_id=scope.department_id,
+                department_scoped=scope.isolated,
+            )
             records = repo.list(
                 limit=limit, offset=offset, status=status, route=route,
+                department_id=scope.department_id,
+                department_scoped=scope.isolated,
             )
             response.headers["X-Total-Count"] = str(total)
             return [_to_out(record) for record in records]
@@ -249,6 +277,7 @@ def list_tasks(
         items = [t for t in items if t.get("status") == status]
     if route:
         items = [t for t in items if t.get("route") == route]
+    items = [t for t in items if scope.allows(t)]
     response.headers["X-Total-Count"] = str(len(items))
     window = items[offset:]
     if limit is not None:
@@ -256,15 +285,19 @@ def list_tasks(
     return [_to_out(t) for t in window]
 
 
-@router.get("/tasks/{task_id}", response_model=TaskOut)
-def get_task(task_id: str) -> TaskOut:
-    """Return one task by id."""
+@router.get(
+    "/tasks/{task_id}",
+    response_model=TaskOut,
+    dependencies=[Depends(require_permission("tasks:read"))],
+)
+def get_task(task_id: str, user: CurrentUser = None) -> TaskOut:
+    """Return one task by id; cross-department access is denied."""
+    scope = DataScope.for_user(user)
+    record: dict[str, Any] | None = None
     repo = _task_repository()
     if repo is not None:
         try:
             record = repo.get(task_id)
-            if record is not None:
-                return _to_out(record)
         except Exception:  # noqa: BLE001 - degrade to memory, never 500
             logger.warning(
                 "task %s could not be read from PostgreSQL; "
@@ -272,10 +305,15 @@ def get_task(task_id: str) -> TaskOut:
                 task_id,
                 exc_info=True,
             )
-    t = _tasks.get(task_id)
-    if t is None:
+    if record is None:
+        record = _tasks.get(task_id)
+    if record is None:
         raise HTTPException(status_code=404, detail=f"task {task_id} not found")
-    return _to_out(t)
+    if not scope.allows(record):
+        raise HTTPException(
+            status_code=403, detail="task belongs to another department",
+        )
+    return _to_out(record)
 
 
 __all__ = ["MAX_TASKS", "TaskOut", "record_task", "router", "task_status_for_run"]

@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from src.api.redaction import (
@@ -26,6 +26,8 @@ from src.api.redaction import (
 from src.api.routes.audit import record_tool_calls
 from src.api.routes.reports import record_run_report, should_record_report
 from src.api.routes.tasks import record_task, task_status_for_run
+from src.auth.dependencies import CurrentUser, require_permission
+from src.auth.scope import department_for_write
 from src.core.state import AgentState
 from src.graph.builder import DigitalEmployee
 
@@ -65,8 +67,14 @@ def _employee(request: Request) -> DigitalEmployee:
     return request.app.state.employee
 
 
-@router.post("/chat", response_model=ChatResponse)
-def chat(request: Request, body: ChatRequest) -> dict[str, Any]:
+@router.post(
+    "/chat",
+    response_model=ChatResponse,
+    dependencies=[Depends(require_permission("tasks:write"))],
+)
+def chat(
+    request: Request, body: ChatRequest, user: CurrentUser = None,
+) -> dict[str, Any]:
     """Run one natural-language enterprise task through the full pipeline."""
     text = body.message.strip()
     if not text:
@@ -115,6 +123,7 @@ def chat(request: Request, body: ChatRequest) -> dict[str, Any]:
     # or a failed run has nothing to export, and the caller already sees the
     # outcome in the response.  A report failure is logged, never allowed to
     # fail a successful task.
+    department_id = department_for_write(user)
     if should_record_report(status=payload["status"], answer=payload["answer"]):
         try:
             record_run_report(
@@ -123,6 +132,7 @@ def chat(request: Request, body: ChatRequest) -> dict[str, Any]:
                 answer=payload["answer"],
                 evidence=payload["evidence"],
                 verification_summary=payload["verification_summary"],
+                department_id=department_id,
             )
         except Exception:  # noqa: BLE001
             logger.exception("report assembly failed for request %s", payload["request_id"])

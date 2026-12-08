@@ -30,9 +30,17 @@ class ReportRepository(Protocol):
         offset: int = 0,
         *,
         request_id: str | None = None,
+        department_id: str | None = None,
+        department_scoped: bool = False,
     ) -> list[dict[str, Any]]: ...
 
-    def count(self, *, request_id: str | None = None) -> int: ...
+    def count(
+        self,
+        *,
+        request_id: str | None = None,
+        department_id: str | None = None,
+        department_scoped: bool = False,
+    ) -> int: ...
 
     def prune(self, max_rows: int) -> None: ...
 
@@ -51,6 +59,7 @@ class PostgresReportRepository:
         return {
             "id": row.id,
             "seq": row.seq,
+            "department_id": row.department_id,
             "title": row.title,
             "question": row.question,
             "request_id": row.request_id,
@@ -67,6 +76,11 @@ class PostgresReportRepository:
 
     def upsert(self, record: dict[str, Any]) -> None:
         values: dict[str, Any] = {
+            "department_id": (
+                str(record["department_id"])
+                if record.get("department_id") is not None
+                else None
+            ),
             "title": str(record.get("title", ""))[:80],
             "question": str(record.get("question", "")),
             "request_id": str(record.get("request_id", ""))[:128],
@@ -103,10 +117,19 @@ class PostgresReportRepository:
         offset: int = 0,
         *,
         request_id: str | None = None,
+        department_id: str | None = None,
+        department_scoped: bool = False,
     ) -> list[dict[str, Any]]:
         statement = select(ReportRecord).order_by(ReportRecord.seq.desc())
         if request_id:
             statement = statement.where(ReportRecord.request_id == request_id)
+        if department_scoped:
+            if department_id is None:
+                statement = statement.where(ReportRecord.department_id.is_(None))
+            else:
+                statement = statement.where(
+                    ReportRecord.department_id == department_id
+                )
         if offset:
             statement = statement.offset(offset)
         if limit is not None:
@@ -115,10 +138,23 @@ class PostgresReportRepository:
             rows = session.scalars(statement).all()
             return [self._to_record(row) for row in rows]
 
-    def count(self, *, request_id: str | None = None) -> int:
+    def count(
+        self,
+        *,
+        request_id: str | None = None,
+        department_id: str | None = None,
+        department_scoped: bool = False,
+    ) -> int:
         statement = select(func.count()).select_from(ReportRecord)
         if request_id:
             statement = statement.where(ReportRecord.request_id == request_id)
+        if department_scoped:
+            if department_id is None:
+                statement = statement.where(ReportRecord.department_id.is_(None))
+            else:
+                statement = statement.where(
+                    ReportRecord.department_id == department_id
+                )
         with self.database.session_scope() as session:
             return int(session.scalar(statement) or 0)
 

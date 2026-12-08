@@ -25,7 +25,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from src.api.redaction import to_plain
-from src.auth.dependencies import require_permission
+from src.auth.dependencies import CurrentUser, require_permission
+from src.auth.scope import DataScope
 
 logger = logging.getLogger("eae.api.audit")
 
@@ -72,13 +73,17 @@ def _evict_oldest() -> None:
 
 
 def _summary(record: dict[str, Any]) -> dict[str, Any]:
-    """Strip the redacted input and the ordering key from a stored record."""
-    return {k: v for k, v in record.items() if k not in ("input", "seq")}
+    """Strip internal fields from a stored record."""
+    return {
+        k: v
+        for k, v in record.items()
+        if k not in ("input", "seq", "department_id")
+    }
 
 
 def _detail(record: dict[str, Any]) -> dict[str, Any]:
-    """Full record for the detail endpoint (drops only the ordering key)."""
-    return {k: v for k, v in record.items() if k != "seq"}
+    """Full record for the detail endpoint (drops internal keys)."""
+    return {k: v for k, v in record.items() if k not in ("seq", "department_id")}
 
 
 def _to_out(record: dict[str, Any]) -> AuditOut:
@@ -114,6 +119,7 @@ def _build_rows(
     request_id: str,
     question: str,
     tool_calls: list[Any],
+    department_id: str | None = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     created_at = _now_iso()
@@ -127,6 +133,7 @@ def _build_rows(
         rows.append(
             {
                 "id": str(uuid.uuid4()),
+                "department_id": department_id,
                 "request_id": str(request_id or "")[:128],
                 "question": str(question or ""),
                 "tool": str(call.get("tool", ""))[:64],
@@ -155,6 +162,7 @@ def record_tool_calls(
     request_id: str,
     question: str,
     tool_calls: list[Any],
+    department_id: str | None = None,
 ) -> int:
     """Record one run's tool-call ledger; returns the number of rows added.
 
@@ -162,7 +170,10 @@ def record_tool_calls(
     successful run into an error response.
     """
     rows = _build_rows(
-        request_id=request_id, question=question, tool_calls=tool_calls,
+        request_id=request_id,
+        question=question,
+        tool_calls=tool_calls,
+        department_id=department_id,
     )
     if not rows:
         return 0
@@ -186,22 +197,33 @@ def list_audit(
     request_id: str | None = Query(default=None),
     tool: str | None = Query(default=None),
     ok: bool | None = Query(default=None),
+    user: CurrentUser = None,
 ) -> list[AuditOut]:
     """Return tool-call audit records, newest first.
 
     With the PostgreSQL backend enabled, reads prefer the database (so the
     ledger survives a restart) and fall back to memory on failure.
+
+    Authenticated non-admin callers only see their own department
+    (Phase 1.8); administrators and anonymous legacy callers see everything.
     """
+    scope = DataScope.for_user(user)
     repo = _audit_repository()
     if repo is not None:
         try:
-            total = repo.count(request_id=request_id, tool=tool, ok=ok)
+            total = repo.count(
+                request_id=request_id, tool=tool, ok=ok,
+                department_id=scope.department_id,
+                department_scoped=scope.isolated,
+            )
             records = repo.list(
                 limit=limit,
                 offset=offset,
                 request_id=request_id,
                 tool=tool,
                 ok=ok,
+                department_id=scope.department_id,
+                department_scoped=scope.isolated,
             )
             response.headers["X-Total-Count"] = str(total)
             return [_to_out(record) for record in records]
@@ -219,6 +241,7 @@ def list_audit(
         items = [r for r in items if r.get("tool") == tool]
     if ok is not None:
         items = [r for r in items if bool(r.get("ok")) is ok]
+    items = [r for r in items if scope.allows(r)]
     response.headers["X-Total-Count"] = str(len(items))
     window = items[offset:]
     if limit is not None:
@@ -231,14 +254,14 @@ def list_audit(
     response_model=AuditDetail,
     dependencies=[Depends(require_permission("audit:read"))],
 )
-def get_audit(audit_pk: str) -> AuditDetail:
+def get_audit(audit_pk: str, user: CurrentUser = None) -> AuditDetail:
     """Return one audit record including its redacted tool input."""
+    scope = DataScope.for_user(user)
+    record: dict[str, Any] | None = None
     repo = _audit_repository()
     if repo is not None:
         try:
             record = repo.get(audit_pk)
-            if record is not None:
-                return AuditDetail(**_detail(record))
         except Exception:  # noqa: BLE001 - degrade to memory, never 500
             logger.warning(
                 "audit record %s could not be read from PostgreSQL; "
@@ -246,10 +269,15 @@ def get_audit(audit_pk: str) -> AuditDetail:
                 audit_pk,
                 exc_info=True,
             )
-    record = _audit_logs.get(audit_pk)
+    if record is None:
+        record = _audit_logs.get(audit_pk)
     if record is None:
         raise HTTPException(
             status_code=404, detail=f"audit record {audit_pk!r} not found",
+        )
+    if not scope.allows(record):
+        raise HTTPException(
+            status_code=403, detail="audit record belongs to another department",
         )
     return AuditDetail(**_detail(record))
 

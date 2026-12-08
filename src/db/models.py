@@ -58,6 +58,12 @@ class TaskRecord(Base):
     seq: Mapped[int] = mapped_column(
         BigInteger, Identity(always=False), nullable=False, unique=True,
     )
+    department_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("departments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     question: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(64), nullable=False)
     route: Mapped[str] = mapped_column(
@@ -87,6 +93,12 @@ class ReportRecord(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     seq: Mapped[int] = mapped_column(
         BigInteger, Identity(always=False), nullable=False, unique=True,
+    )
+    department_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("departments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     title: Mapped[str] = mapped_column(String(80), nullable=False)
     question: Mapped[str] = mapped_column(Text, nullable=False)
@@ -135,6 +147,12 @@ class AuditRecord(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     seq: Mapped[int] = mapped_column(
         BigInteger, Identity(always=False), nullable=False, unique=True,
+    )
+    department_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("departments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     request_id: Mapped[str] = mapped_column(
         String(128), nullable=False, index=True,

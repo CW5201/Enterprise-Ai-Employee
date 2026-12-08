@@ -23,9 +23,12 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
+
+from src.auth.dependencies import CurrentUser, require_permission
+from src.auth.scope import DataScope
 
 logger = logging.getLogger("eae.api.reports")
 
@@ -73,11 +76,11 @@ def _title(question: str) -> str:
 
 
 def _summary(record: dict[str, Any]) -> dict[str, Any]:
-    """Strip the Markdown body (and internal keys) from a stored record."""
+    """Strip the Markdown body and internal keys from a stored record."""
     return {
         k: v
         for k, v in record.items()
-        if k not in ("markdown", "seq", "object_key")
+        if k not in ("markdown", "seq", "object_key", "department_id")
     }
 
 
@@ -196,6 +199,7 @@ def record_run_report(
     evidence: list[dict[str, Any]] | None = None,
     verification_summary: dict[str, Any] | None = None,
     charts: list[dict[str, Any]] | None = None,
+    department_id: str | None = None,
 ) -> ReportOut:
     """Assemble a report from one finished run and store it.
 
@@ -225,6 +229,7 @@ def record_run_report(
     record: dict[str, Any] = {
         "id": report_id,
         "seq": _reports_seq,
+        "department_id": department_id,
         "title": _title(question),
         "question": question,
         "request_id": request_id,
@@ -269,12 +274,17 @@ def _get(report_id: str) -> dict[str, Any]:
     return record
 
 
-@router.get("/reports", response_model=list[ReportOut])
+@router.get(
+    "/reports",
+    response_model=list[ReportOut],
+    dependencies=[Depends(require_permission("reports:read"))],
+)
 def list_reports(
     response: Response,
     limit: int | None = Query(default=None, ge=1, le=MAX_REPORTS),
     offset: int = Query(default=0, ge=0),
     request_id: str | None = Query(default=None),
+    user: CurrentUser = None,
 ) -> list[ReportOut]:
     """Return generated reports, newest first.
 
@@ -285,13 +295,23 @@ def list_reports(
 
     With the PostgreSQL backend enabled, reads prefer the database (so the
     report list survives a restart) and fall back to memory on failure.
+
+    Authenticated non-admin callers only see their own department
+    (Phase 1.8); anonymous legacy callers and administrators see everything.
     """
+    scope = DataScope.for_user(user)
     repo = _report_repository()
     if repo is not None:
         try:
-            total = repo.count(request_id=request_id)
+            total = repo.count(
+                request_id=request_id,
+                department_id=scope.department_id,
+                department_scoped=scope.isolated,
+            )
             records = repo.list(
                 limit=limit, offset=offset, request_id=request_id,
+                department_id=scope.department_id,
+                department_scoped=scope.isolated,
             )
             response.headers["X-Total-Count"] = str(total)
             return [ReportOut(**_summary(r)) for r in records]
@@ -305,6 +325,7 @@ def list_reports(
     ordered = sorted(_reports.values(), key=lambda r: r["seq"], reverse=True)
     if request_id:
         ordered = [r for r in ordered if r.get("request_id") == request_id]
+    ordered = [r for r in ordered if scope.allows(r)]
     response.headers["X-Total-Count"] = str(len(ordered))
     window = ordered[offset:]
     if limit is not None:
@@ -312,17 +333,35 @@ def list_reports(
     return [ReportOut(**_summary(r)) for r in window]
 
 
-@router.get("/reports/{report_id}", response_model=ReportDetail)
-def get_report(report_id: str) -> ReportDetail:
+def _authorize(record: dict[str, Any], user: CurrentUser) -> None:
+    if not DataScope.for_user(user).allows(record):
+        raise HTTPException(
+            status_code=403, detail="report belongs to another department",
+        )
+
+
+@router.get(
+    "/reports/{report_id}",
+    response_model=ReportDetail,
+    dependencies=[Depends(require_permission("reports:read"))],
+)
+def get_report(report_id: str, user: CurrentUser = None) -> ReportDetail:
     """Return one report including its assembled Markdown body."""
     record = _get(report_id)
+    _authorize(record, user)
     return ReportDetail(**_summary(record), markdown=_markdown(record))
 
 
-@router.get("/reports/{report_id}/download")
-def download_report(report_id: str) -> PlainTextResponse:
+@router.get(
+    "/reports/{report_id}/download",
+    dependencies=[Depends(require_permission("reports:read"))],
+)
+def download_report(
+    report_id: str, user: CurrentUser = None,
+) -> PlainTextResponse:
     """Return the report as a downloadable Markdown file."""
     record = _get(report_id)
+    _authorize(record, user)
     return PlainTextResponse(
         _markdown(record),
         media_type="text/markdown; charset=utf-8",
