@@ -464,8 +464,8 @@ EAE_AUTH_ACCESS_TTL_MINUTES=60
   （除 `login` / `refresh`）均要求有效 token；`/health`、`/docs`、
   `/redoc`、`/openapi.json` 不受影响。
 
-> Phase 1.6 只提供认证 / 角色 / 权限基础，尚未按部门过滤 Task / Report /
-> Audit 数据；生产部署前仍需补齐数据隔离、密钥轮换与 TLS。
+> Phase 1.6 提供认证 / 角色 / 权限基础；Phase 1.8 起 Task / Report / Audit
+> 已按部门隔离（见下）。生产部署前仍需补齐密钥轮换、TLS 与 DuckDB 数据域口径。
 
 ### Phase 1.7 报告对象存储（MinIO，可选）
 
@@ -493,6 +493,25 @@ python -m src.storage.seed
   自动回退到 PostgreSQL / 内存中的 Markdown 副本。
 - 上传 / 读取失败只记录日志，不会让已成功的任务或报告接口失败。
 - `MINIO_ENABLED=false`（默认）时行为与 Phase 1.6 完全一致。
+
+### Phase 1.8 部门数据隔离（Task / Report / Audit）
+
+认证用户的 Task / Report / Audit 按 `department_id` 隔离：
+
+```bash
+python -m alembic upgrade head          # 应用 0006_department_isolation
+```
+
+- `tasks` / `reports` / `audit_logs` 新增可空 `department_id`（外键指向
+  `departments.id`，`ON DELETE SET NULL`）与索引；历史行保持 `NULL`。
+- 写入时自动标记调用者部门（管理员也标记本人部门）；写入部门不接受请求体指定。
+- 列表按部门过滤；详情 / 下载跨部门返回 `403`；列表对他部门记录静默过滤。
+- 跨部门可读：`is_superuser`、`admin` 角色、或可选权限 `data:read_all`。
+- 未归属（`department_id IS NULL`）数据对部门用户隐藏，对匿名 / legacy 与管理员可见。
+- `EAE_AUTH_MODE=off/optional` 的匿名请求不套部门过滤，旧行为不变；认证后按本部门隔离。
+- 权限码：`tasks:write`（提交 / 聊天）、`tasks:read`、`reports:read`、`audit:read`。
+- DuckDB / `/api/analytics/*` 仍按角色级数据域，部门级 BI 隔离留待后续阶段（见
+  [`docs/upgrade/PHASE1_8_REPORT.md`](docs/upgrade/PHASE1_8_REPORT.md)）。
 
 ## 15. Roadmap
 

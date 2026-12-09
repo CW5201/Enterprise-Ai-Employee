@@ -378,24 +378,32 @@ class TestAlembicPersistenceMigration:
         } <= set(inspector.get_table_names())
         task_columns = {c["name"] for c in inspector.get_columns("tasks")}
         assert task_columns == {
-            "id", "seq", "question", "status", "route", "answer",
-            "created_at", "completed_at", "latency_ms",
+            "id", "seq", "department_id", "question", "status", "route",
+            "answer", "created_at", "completed_at", "latency_ms",
         }
         report_columns = {c["name"] for c in inspector.get_columns("reports")}
         assert report_columns == {
-            "id", "seq", "title", "question", "request_id", "created_at",
-            "format", "markdown", "object_key", "content_chars", "evidence_count",
-            "supported_claims", "unsupported_claims", "conflicts",
+            "id", "seq", "department_id", "title", "question", "request_id",
+            "created_at", "format", "markdown", "object_key", "content_chars",
+            "evidence_count", "supported_claims", "unsupported_claims",
+            "conflicts",
         }
         assert "ix_reports_request_id" in {
             i["name"] for i in inspector.get_indexes("reports")
         }
+        assert "ix_reports_department_id" in {
+            i["name"] for i in inspector.get_indexes("reports")
+        }
         audit_columns = {c["name"] for c in inspector.get_columns("audit_logs")}
         assert audit_columns == {
-            "id", "seq", "request_id", "question", "tool", "ok", "error",
-            "evidence_ref", "duration_ms", "audit_id", "input", "created_at",
+            "id", "seq", "department_id", "request_id", "question", "tool",
+            "ok", "error", "evidence_ref", "duration_ms", "audit_id", "input",
+            "created_at",
         }
         assert "ix_audit_logs_request_id" in {
+            i["name"] for i in inspector.get_indexes("audit_logs")
+        }
+        assert "ix_audit_logs_department_id" in {
             i["name"] for i in inspector.get_indexes("audit_logs")
         }
         assert {c["name"] for c in inspector.get_columns("users")} == {

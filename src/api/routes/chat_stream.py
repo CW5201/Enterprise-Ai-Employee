@@ -30,7 +30,7 @@ import time
 from collections.abc import Generator
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from src.api.redaction import (
@@ -44,6 +44,8 @@ from src.api.routes.audit import record_tool_calls
 from src.api.routes.chat import ChatRequest
 from src.api.routes.reports import record_run_report, should_record_report
 from src.api.routes.tasks import record_task, task_status_for_run
+from src.auth.dependencies import CurrentUser, require_permission
+from src.auth.scope import department_for_write
 from src.core.observability import observe, set_task_latencies
 from src.core.state import APPEND_CHANNELS
 
@@ -190,14 +192,20 @@ def _safe_payload(node_name: str, delta: dict[str, Any]) -> dict[str, Any]:
     return p
 
 
-@router.post("/chat/stream")
-async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
+@router.post(
+    "/chat/stream",
+    dependencies=[Depends(require_permission("tasks:write"))],
+)
+async def chat_stream(
+    request: Request, body: ChatRequest, user: CurrentUser = None,
+) -> StreamingResponse:
     """Stream pipeline events as SSE."""
     text = body.message.strip()
     if not text:
         raise HTTPException_400()
 
     employee = request.app.state.employee
+    department_id = department_for_write(user)
 
     from src.core.state import make_state
 
@@ -296,6 +304,7 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                         answer=terminal_answer,
                         evidence=evidence_projection,
                         verification_summary=final_state.get("verification_summary") or {},
+                        department_id=department_id,
                     )
                 except Exception:  # noqa: BLE001
                     logger.exception("report assembly failed for streamed run")
@@ -312,6 +321,7 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                     answer=terminal_answer,
                     latency_ms=float((final_state.get("latency") or {}).get("total_ms") or 0.0),
                     task_id=str(final_state.get("request_id") or body.request_id or "") or None,
+                    department_id=department_id,
                 )
             except Exception:  # noqa: BLE001
                 logger.exception("failed to record streamed run in task history")
@@ -327,6 +337,7 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
                     tool_calls=_strip_raw_content(
                         _to_plain(final_state.get("tool_calls", []))
                     ),
+                    department_id=department_id,
                 )
             except Exception:  # noqa: BLE001
                 logger.exception("failed to record tool audit for streamed run")

@@ -195,7 +195,20 @@ def create_task(
     _mirror_task(record)
 
     try:
-        result = _run_chat(request, ChatRequest(message=question, request_id=task_id), user=user)
+        # Keep the two-argument call shape for anonymous / legacy callers: a
+        # number of tests and integrations monkeypatch ``chat`` with a simple
+        # ``(request, body)`` lambda.  Authenticated callers additionally pass
+        # the resolved user so the run is stamped with its department.
+        if user is None:
+            result = _run_chat(
+                request, ChatRequest(message=question, request_id=task_id),
+            )
+        else:
+            result = _run_chat(
+                request,
+                ChatRequest(message=question, request_id=task_id),
+                user=user,
+            )
     except Exception:  # noqa: BLE001
         # chat() records the finished run itself via record_task(); this
         # fallback only covers a crash that happened before that point.

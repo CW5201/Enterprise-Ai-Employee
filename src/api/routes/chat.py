@@ -152,6 +152,7 @@ def chat(
             answer=str(payload["answer"] or ""),
             latency_ms=float((payload.get("latency") or {}).get("total_ms") or 0.0),
             task_id=str(payload["request_id"] or "") or None,
+            department_id=department_id,
         )
     except Exception:  # noqa: BLE001
         logger.exception("failed to record run in task history (request %s)", payload["request_id"])
@@ -163,6 +164,7 @@ def chat(
             request_id=str(payload["request_id"] or ""),
             question=text,
             tool_calls=tool_calls,
+            department_id=department_id,
         )
     except Exception:  # noqa: BLE001
         logger.exception("failed to record tool audit (request %s)", payload["request_id"])
