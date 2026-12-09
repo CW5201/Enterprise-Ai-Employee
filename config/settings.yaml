@@ -196,6 +196,18 @@ mcp:
   #     max_retries: 0
   #     risk_level: low           # low | medium | high
   #     permissions: []           # permission codes required to invoke
+  #   - name: filesystem
+  #     transport: stdio
+  #     command: python
+  #     args: ["-m", "src.mcp.servers.filesystem"]   # set EAE_MCP_FS_ROOT
+  #     risk_level: low
+  #     permissions: ["tasks:read"]
+  #   - name: database
+  #     transport: stdio
+  #     command: python
+  #     args: ["-m", "src.mcp.servers.database"]     # set EAE_MCP_DUCKDB_PATH
+  #     risk_level: low
+  #     permissions: ["tasks:read"]
   #   - name: httpx
   #     transport: http
   #     url: http://127.0.0.1:8000/mcp

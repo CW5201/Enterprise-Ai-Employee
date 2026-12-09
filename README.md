@@ -535,6 +535,37 @@ python -m pytest tests/integration/test_mcp_stdio.py -q   # MCP_INTEGRATION=1 �
 - 默认关闭时两个列表接口返回 `[]`，`POST /api/mcp/call` 返回 `503`。
 - 详见 [`docs/upgrade/PHASE2_1_REPORT.md`](docs/upgrade/PHASE2_1_REPORT.md)。
 
+### Phase 2.2（升级方案）内置 MCP 服务器：filesystem + database
+
+提供两个可直接注册的参考 MCP Server（stdio）：
+
+```yaml
+mcp:
+  enabled: true
+  servers:
+    - name: filesystem
+      transport: stdio
+      command: python
+      args: ["-m", "src.mcp.servers.filesystem"]
+      permissions: ["tasks:read"]
+    - name: database
+      transport: stdio
+      command: python
+      args: ["-m", "src.mcp.servers.database"]
+      permissions: ["tasks:read"]
+```
+
+- `filesystem`：只读、限定 `EAE_MCP_FS_ROOT` 沙箱根目录；工具
+  `list_files` / `read_text` / `stat` / `sandbox_info`。路径解析含符号链接，
+  越界访问直接报错；本阶段不提供写工具。
+- `database`：只读 DuckDB（`EAE_MCP_DUCKDB_PATH`，默认
+  `data/runtime/wwi.duckdb`）；工具 `list_tables` / `query`。复用
+  `SQLExecutor` 守卫：单条 `SELECT`/`WITH`、关键字与文件函数黑名单、超时、
+  行数上限；文件缺失时明确失败，不创建空库。
+- 真实 stdio 端到端测试：`tests/integration/test_mcp_builtin_servers.py`
+  （`MCP_INTEGRATION=1`）。
+- 详见 [`docs/upgrade/PHASE2_2_REPORT.md`](docs/upgrade/PHASE2_2_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |
