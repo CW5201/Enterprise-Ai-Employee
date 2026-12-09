@@ -148,17 +148,31 @@ class MCPToolCenter:
                 name = str(item.get("name", "") or "")
                 if not name:
                     continue
-                catalog.append(
-                    MCPToolDefinition(
-                        server=server.name,
-                        name=name,
-                        description=str(item.get("description", "") or ""),
-                        input_schema=dict(item.get("input_schema") or {}),
-                        risk_level=server.risk_level,
-                        permissions=tuple(server.permissions),
-                    )
-                )
+                catalog.append(self._definition(server, name, item))
         return catalog
+
+    def _definition(
+        self,
+        server: MCPServerSettings,
+        name: str,
+        item: dict[str, Any],
+    ) -> MCPToolDefinition:
+        """Build a tool definition, applying per-tool risk/permission overrides."""
+        risk_level = server.risk_level
+        permissions = tuple(server.permissions)
+        override = server.tool_overrides.get(name) or {}
+        if override.get("risk_level"):
+            risk_level = str(override["risk_level"])
+        if "permissions" in override:
+            permissions = tuple(override["permissions"])
+        return MCPToolDefinition(
+            server=server.name,
+            name=name,
+            description=str(item.get("description", "") or ""),
+            input_schema=dict(item.get("input_schema") or {}),
+            risk_level=risk_level,
+            permissions=permissions,
+        )
 
     def _discover(
         self, server: MCPServerSettings, *, refresh: bool,
@@ -251,14 +265,7 @@ class MCPToolCenter:
             raw_tools = []
         for item in raw_tools:
             if str(item.get("name", "")) == tool_name:
-                return MCPToolDefinition(
-                    server=server.name,
-                    name=tool_name,
-                    description=str(item.get("description", "") or ""),
-                    input_schema=dict(item.get("input_schema") or {}),
-                    risk_level=server.risk_level,
-                    permissions=tuple(server.permissions),
-                )
+                return self._definition(server, tool_name, item)
         return None
 
     # -- policy -------------------------------------------------------------

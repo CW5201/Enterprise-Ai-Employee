@@ -566,6 +566,23 @@ mcp:
   （`MCP_INTEGRATION=1`）。
 - 详见 [`docs/upgrade/PHASE2_2_REPORT.md`](docs/upgrade/PHASE2_2_REPORT.md)。
 
+### Phase 2.3（升级方案）task / email / calendar 适配器 + HTTP 传输验收
+
+三个可选适配器，均为独立 stdio MCP Server；未配置时明确返回
+`{"available": false, "status": "unavailable"}`，绝不伪造成功：
+
+- `tasks`：通过 `EAE_MCP_TASKS_API` 调用内部 Task API（`list_tasks` /
+  `get_task` / `create_task`），认证与部门隔离仍由 API 负责。
+- `email`：SMTP 配置齐全（`EAE_MCP_EMAIL_HOST` + `EAE_MCP_EMAIL_FROM`）才可用；
+  `send_email` 未配置时返回 `sent: false`，不假发送。
+- `calendar`：`EAE_MCP_CALENDAR_URL` 配置后才可用；`list_events` /
+  `create_event` 走日历 HTTP API。
+- 写 / 发送类工具（`create_task`、`send_email`、`create_event`）通过服务器级
+  `tool_overrides` 标记为 `high` 风险，Phase 2.1 治理要求 `admin`（审批在 Phase 4）。
+- 补齐 Streamable HTTP 真实服务端到端测试：
+  `tests/integration/test_mcp_http.py`（`MCP_INTEGRATION=1`）。
+- 详见 [`docs/upgrade/PHASE2_3_REPORT.md`](docs/upgrade/PHASE2_3_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |

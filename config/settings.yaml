@@ -208,6 +208,28 @@ mcp:
   #     args: ["-m", "src.mcp.servers.database"]     # set EAE_MCP_DUCKDB_PATH
   #     risk_level: low
   #     permissions: ["tasks:read"]
+  #   - name: tasks
+  #     transport: stdio
+  #     command: python
+  #     args: ["-m", "src.mcp.servers.tasks"]        # set EAE_MCP_TASKS_API
+  #     risk_level: low
+  #     permissions: ["tasks:read"]
+  #     tool_overrides:
+  #       create_task: {risk_level: high, permissions: ["tasks:write"]}
+  #   - name: email
+  #     transport: stdio
+  #     command: python
+  #     args: ["-m", "src.mcp.servers.email"]        # set EAE_MCP_EMAIL_*
+  #     risk_level: low
+  #     tool_overrides:
+  #       send_email: {risk_level: high, permissions: ["tasks:write"]}
+  #   - name: calendar
+  #     transport: stdio
+  #     command: python
+  #     args: ["-m", "src.mcp.servers.calendar"]     # set EAE_MCP_CALENDAR_URL
+  #     risk_level: low
+  #     tool_overrides:
+  #       create_event: {risk_level: high, permissions: ["tasks:write"]}
   #   - name: httpx
   #     transport: http
   #     url: http://127.0.0.1:8000/mcp

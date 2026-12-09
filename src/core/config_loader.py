@@ -45,6 +45,30 @@ def _as_bool(value: Any, default: bool = False) -> bool:
     return default
 
 
+def _parse_tool_overrides(value: Any) -> dict[str, dict[str, Any]]:
+    """Normalise ``mcp.servers[].tool_overrides`` (Phase 2.3).
+
+    Only ``risk_level`` and ``permissions`` are recognised; unknown fields are
+    dropped so a typo cannot silently weaken governance.
+    """
+    if not isinstance(value, dict):
+        return {}
+    overrides: dict[str, dict[str, Any]] = {}
+    for raw_name, raw_spec in value.items():
+        name = str(raw_name or "").strip()
+        if not name or not isinstance(raw_spec, dict):
+            continue
+        spec: dict[str, Any] = {}
+        risk = str(raw_spec.get("risk_level", "") or "").strip().lower()
+        if risk in {"low", "medium", "high"}:
+            spec["risk_level"] = risk
+        if isinstance(raw_spec.get("permissions"), list):
+            spec["permissions"] = [str(p) for p in raw_spec["permissions"]]
+        if spec:
+            overrides[name] = spec
+    return overrides
+
+
 def _resolve_env(value: Any) -> Any:
     """Recursively replace ``${VAR}`` / ``${VAR:-default}`` with env values."""
     if isinstance(value, str):
@@ -414,6 +438,10 @@ class MCPServerSettings:
     max_retries: int = 0
     risk_level: str = "low"
     permissions: list[str] = field(default_factory=list)
+    # Per-tool overrides (Phase 2.3), e.g. a mostly read-only server whose
+    # ``send_email`` / ``create_task`` tools are high risk.  Shape:
+    # ``{"send_email": {"risk_level": "high", "permissions": ["tasks:write"]}}``
+    tool_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> MCPServerSettings:
@@ -449,6 +477,7 @@ class MCPServerSettings:
                 if isinstance(raw_perms, list)
                 else []
             ),
+            tool_overrides=_parse_tool_overrides(d.get("tool_overrides")),
         )
 
 

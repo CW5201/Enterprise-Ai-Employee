@@ -133,10 +133,15 @@ class SDKToolBackend:
                 return await action(session)
 
         if server.transport == "http":
-            from mcp.client.streamable_http import streamablehttp_client
+            try:
+                from mcp.client.streamable_http import streamable_http_client
+            except ImportError:  # pragma: no cover - older SDK spellings
+                from mcp.client.streamable_http import (
+                    streamablehttp_client as streamable_http_client,
+                )
 
             async with (
-                streamablehttp_client(server.url) as (read, write, _sid),
+                streamable_http_client(server.url) as (read, write, _sid),
                 self._client_session(read, write, server) as session,
             ):
                 await session.initialize()
