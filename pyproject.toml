@@ -49,6 +49,8 @@ dependencies = [
     "psycopg[binary]==3.3.5",
     # Report object storage (Phase 1.7)
     "minio==7.2.20",
+    # MCP Tool Center (Phase 2.1)
+    "mcp==1.30.0",
     # Analysis / embedding / retrieval
     "pandas==2.3.3",
     "numpy==2.4.6",

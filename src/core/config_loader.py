@@ -395,6 +395,107 @@ class AuthSettings:
 
 
 @dataclass
+class MCPServerSettings:
+    """One configured MCP server (Phase 2.1).
+
+    ``transport`` is ``stdio`` (spawn ``command``) or ``http`` (Streamable
+    HTTP ``url``).  Disabled by default through :class:`MCPSettings`.
+    """
+
+    name: str = ""
+    transport: str = "stdio"
+    command: str = ""
+    args: list[str] = field(default_factory=list)
+    env: dict[str, str] = field(default_factory=dict)
+    cwd: str = ""
+    url: str = ""
+    enabled: bool = True
+    timeout_seconds: int = 30
+    max_retries: int = 0
+    risk_level: str = "low"
+    permissions: list[str] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> MCPServerSettings:
+        transport = str(d.get("transport", "stdio") or "stdio").strip().lower()
+        if transport == "streamable_http":
+            transport = "http"
+        if transport not in {"stdio", "http"}:
+            transport = "stdio"
+        risk = str(d.get("risk_level", "low") or "low").strip().lower()
+        if risk not in {"low", "medium", "high"}:
+            risk = "low"
+        raw_args = d.get("args") or []
+        raw_env = d.get("env") or {}
+        raw_perms = d.get("permissions") or []
+        return cls(
+            name=str(d.get("name", "") or "").strip(),
+            transport=transport,
+            command=str(d.get("command", "") or ""),
+            args=[str(a) for a in raw_args] if isinstance(raw_args, list) else [],
+            env=(
+                {str(k): str(v) for k, v in raw_env.items()}
+                if isinstance(raw_env, dict)
+                else {}
+            ),
+            cwd=str(d.get("cwd", "") or ""),
+            url=str(d.get("url", "") or ""),
+            enabled=_as_bool(d.get("enabled"), True),
+            timeout_seconds=int(d.get("timeout_seconds", 30) or 30),
+            max_retries=int(d.get("max_retries", 0) or 0),
+            risk_level=risk,
+            permissions=(
+                [str(p) for p in raw_perms]
+                if isinstance(raw_perms, list)
+                else []
+            ),
+        )
+
+
+@dataclass
+class MCPSettings:
+    """MCP Tool Center settings (Phase 2.1).
+
+    ``enabled`` is **off** by default so an existing deployment never spawns a
+    subprocess or makes an outbound HTTP call.  Servers are configured as a
+    list; a server needs ``command`` (stdio) or ``url`` (http).
+    """
+
+    enabled: bool = False
+    health_cache_seconds: int = 30
+    discovery_cache_seconds: int = 60
+    failure_threshold: int = 3
+    circuit_cooldown_seconds: int = 30
+    servers: list[MCPServerSettings] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> MCPSettings:
+        raw_servers = d.get("servers") or []
+        servers = [
+            MCPServerSettings.from_dict(item)
+            for item in raw_servers
+            if isinstance(item, dict)
+        ]
+        servers = [server for server in servers if server.name]
+        return cls(
+            enabled=_as_bool(d.get("enabled"), False),
+            health_cache_seconds=int(d.get("health_cache_seconds", 30) or 30),
+            discovery_cache_seconds=int(
+                d.get("discovery_cache_seconds", 60) or 60
+            ),
+            failure_threshold=int(d.get("failure_threshold", 3) or 3),
+            circuit_cooldown_seconds=int(
+                d.get("circuit_cooldown_seconds", 30) or 30
+            ),
+            servers=servers,
+        )
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.enabled and self.servers)
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -410,6 +511,7 @@ class Settings:
         default_factory=ObjectStorageSettings
     )
     auth: AuthSettings = field(default_factory=AuthSettings)
+    mcp: MCPSettings = field(default_factory=MCPSettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -449,6 +551,7 @@ def get_settings(config_dir: Path | None = None) -> Settings:
             _section(settings_raw, "object_storage")
         ),
         auth=AuthSettings.from_dict(_section(settings_raw, "auth")),
+        mcp=MCPSettings.from_dict(_section(settings_raw, "mcp")),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),
         raw=settings_raw,

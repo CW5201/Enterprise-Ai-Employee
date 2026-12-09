@@ -513,6 +513,28 @@ python -m alembic upgrade head          # 应用 0006_department_isolation
 - DuckDB / `/api/analytics/*` 仍按角色级数据域，部门级 BI 隔离留待后续阶段（见
   [`docs/upgrade/PHASE1_8_REPORT.md`](docs/upgrade/PHASE1_8_REPORT.md)）。
 
+### Phase 2.1（升级方案）MCP Tool Center 基础
+
+默认关闭（`MCP_ENABLED=false`），不启动子进程、不发起外部请求。启用后：
+
+```bash
+# 在 config/settings.yaml 的 mcp.servers 下配置至少一个服务器
+export MCP_ENABLED=true
+python -m pytest tests/integration/test_mcp_stdio.py -q   # MCP_INTEGRATION=1 时真实 stdio 验收
+```
+
+- 支持 `stdio`（`command` + `args`）与 Streamable HTTP（`url`）两种传输，
+  基于官方 `mcp==1.30.0` SDK。
+- 新增只读接口：`GET /api/mcp/servers`（健康 / 工具数）、`GET /api/mcp/tools`
+  （Schema / 风险等级 / 所需权限）、`GET /api/mcp/audit`（调用审计，参数脱敏）。
+- 调用接口：`POST /api/mcp/call`，统一走权限、风险、重试、熔断与审计。
+- 治理：服务器配置 `permissions` 为调用所需权限码；`high` 风险工具额外要求
+  `admin`（审批引擎在 Phase 4）。复用现有 `tasks:read` / `tasks:write` /
+  `audit:read`，不改变 RBAC 种子。
+- 每个服务器独立熔断：连续失败达阈值后短路一段时间，避免拖垮 API。
+- 默认关闭时两个列表接口返回 `[]`，`POST /api/mcp/call` 返回 `503`。
+- 详见 [`docs/upgrade/PHASE2_1_REPORT.md`](docs/upgrade/PHASE2_1_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |

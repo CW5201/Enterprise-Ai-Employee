@@ -30,6 +30,7 @@ from src.api.routes.chat_stream import router as chat_stream_router
 from src.api.routes.evaluation import router as evaluation_router
 from src.api.routes.graph import router as graph_router
 from src.api.routes.knowledge import router as knowledge_router
+from src.api.routes.mcp import router as mcp_router
 from src.api.routes.reports import router as reports_router
 from src.api.routes.tasks import router as tasks_router
 from src.auth.dependencies import require_authenticated
@@ -112,6 +113,10 @@ def create_app() -> FastAPI:
     app.include_router(
         evaluation_router, prefix="/api",
         dependencies=[Depends(require_authenticated)],
+    )
+    # Phase 2.1 - MCP Tool Center (disabled by default)
+    app.include_router(
+        mcp_router, prefix="/api", dependencies=[Depends(require_authenticated)],
     )
     # Phase 1.6 - login / refresh must stay reachable without a token.
     app.include_router(auth_router, prefix="/api")

@@ -175,6 +175,33 @@ tools:
   max_parallel_calls: 4
   registry_file: config/tool_registry.yaml
 
+# --- MCP Tool Center (Phase 2.1) -------------------------------------------
+# Disabled by default: no subprocess is spawned and no HTTP endpoint is
+# contacted until a deployment opts in and configures at least one server.
+# Each server needs `command` (stdio) or `url` (Streamable HTTP).
+mcp:
+  enabled: ${MCP_ENABLED:-false}
+  health_cache_seconds: ${MCP_HEALTH_CACHE_SECONDS:-30}
+  discovery_cache_seconds: ${MCP_DISCOVERY_CACHE_SECONDS:-60}
+  failure_threshold: ${MCP_FAILURE_THRESHOLD:-3}
+  circuit_cooldown_seconds: ${MCP_CIRCUIT_COOLDOWN_SECONDS:-30}
+  servers: []
+  # Example (edit locally; keep secrets in .env):
+  # servers:
+  #   - name: local-echo
+  #     transport: stdio
+  #     command: python
+  #     args: ["-m", "examples.mcp.echo_server"]
+  #     timeout_seconds: 20
+  #     max_retries: 0
+  #     risk_level: low           # low | medium | high
+  #     permissions: []           # permission codes required to invoke
+  #   - name: httpx
+  #     transport: http
+  #     url: http://127.0.0.1:8000/mcp
+  #     risk_level: medium
+  #     permissions: ["tasks:write"]
+
 # --- Verification ----------------------------------------------------------
 # Phase 4 Claim-Evidence Verification.  Thresholds are read by
 # src/core/claim_verifier.py (VerificationConfig.from_section); business
