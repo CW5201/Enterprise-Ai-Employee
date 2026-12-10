@@ -525,6 +525,41 @@ class MCPSettings:
 
 
 @dataclass
+class SkillSettings:
+    """Enterprise Skill Center settings (Phase 3.1).
+
+    Disabled by default, mirroring the MCP center: an existing deployment gains
+    no new execution surface until it opts in.  When enabled, the four built-in
+    skills are registered and the ``/api/skills`` routes become live.
+    """
+
+    enabled: bool = False
+    max_steps: int = 20
+    default_timeout_seconds: int = 60
+    audit_limit: int = 1000
+    allow_unpublished: bool = False
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> SkillSettings:
+        return cls(
+            enabled=_as_bool(d.get("enabled"), cls.enabled),
+            max_steps=int(d.get("max_steps", cls.max_steps) or cls.max_steps),
+            default_timeout_seconds=int(
+                d.get("default_timeout_seconds", cls.default_timeout_seconds)
+                or cls.default_timeout_seconds
+            ),
+            audit_limit=int(d.get("audit_limit", cls.audit_limit) or cls.audit_limit),
+            allow_unpublished=_as_bool(
+                d.get("allow_unpublished"), cls.allow_unpublished,
+            ),
+        )
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.enabled)
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -541,6 +576,7 @@ class Settings:
     )
     auth: AuthSettings = field(default_factory=AuthSettings)
     mcp: MCPSettings = field(default_factory=MCPSettings)
+    skills: SkillSettings = field(default_factory=SkillSettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -581,6 +617,7 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         ),
         auth=AuthSettings.from_dict(_section(settings_raw, "auth")),
         mcp=MCPSettings.from_dict(_section(settings_raw, "mcp")),
+        skills=SkillSettings.from_dict(_section(settings_raw, "skills")),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),
         raw=settings_raw,
@@ -636,6 +673,7 @@ __all__ = [
     "RagSettings",
     "RoutingRules",
     "Settings",
+    "SkillSettings",
     "VerificationSettings",
     "get_routing_rules",
     "get_settings",

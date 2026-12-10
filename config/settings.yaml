@@ -236,6 +236,18 @@ mcp:
   #     risk_level: medium
   #     permissions: ["tasks:write"]
 
+# --- Enterprise Skill Center (Phase 3.1) -----------------------------------
+# Disabled by default, mirroring MCP: no skill can be listed or executed until
+# a deployment explicitly opts in.  Skills are declarative workflows over named
+# capabilities; high-risk steps stay blocked until the Phase 4 approval queue
+# exists (see src/skills/approval.py).
+skills:
+  enabled: ${SKILLS_ENABLED:-false}
+  max_steps: ${SKILLS_MAX_STEPS:-20}
+  default_timeout_seconds: ${SKILLS_DEFAULT_TIMEOUT_SECONDS:-60}
+  audit_limit: ${SKILLS_AUDIT_LIMIT:-1000}
+  allow_unpublished: ${SKILLS_ALLOW_UNPUBLISHED:-false}
+
 # --- Verification ----------------------------------------------------------
 # Phase 4 Claim-Evidence Verification.  Thresholds are read by
 # src/core/claim_verifier.py (VerificationConfig.from_section); business
