@@ -247,6 +247,12 @@ skills:
   default_timeout_seconds: ${SKILLS_DEFAULT_TIMEOUT_SECONDS:-60}
   audit_limit: ${SKILLS_AUDIT_LIMIT:-1000}
   allow_unpublished: ${SKILLS_ALLOW_UNPUBLISHED:-false}
+  # Phase 4.1 human-in-the-loop approval queue.  `memory` is the default and
+  # needs no infrastructure; `postgres` persists approvals across restarts
+  # (requires POSTGRES_ENABLED=true / DATABASE_URL).
+  approval_store: ${SKILLS_APPROVAL_STORE:-memory}
+  approval_expiry_seconds: ${SKILLS_APPROVAL_EXPIRY_SECONDS:-86400}
+  four_eyes: ${SKILLS_FOUR_EYES:-true}
 
 # --- Verification ----------------------------------------------------------
 # Phase 4 Claim-Evidence Verification.  Thresholds are read by

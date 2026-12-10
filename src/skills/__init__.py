@@ -6,7 +6,8 @@ Public surface:
 - :class:`SkillRegistry` — register / publish / deprecate / disable versions
 - :class:`CapabilityRegistry` — named providers that skills execute
 - :class:`SkillEngine` — validate, authorize, approval-gate, execute, audit
-- :class:`BlockingApprovalGate` — safe default until Phase 4 approvals exist
+- :class:`BlockingApprovalGate` — fail-closed gate for tests / explicit opt-out
+- :class:`QueueApprovalGate` — persistent human-in-the-loop queue (Phase 4.1)
 """
 
 from __future__ import annotations
@@ -18,6 +19,14 @@ from src.skills.approval import (
     ApprovalRequest,
     BlockingApprovalGate,
     StaticApprovalGate,
+)
+from src.skills.approval_queue import (
+    ApprovalConflictError,
+    ApprovalError,
+    ApprovalExpiredError,
+    ApprovalNotFoundError,
+    ApprovalQueue,
+    QueueApprovalGate,
 )
 from src.skills.capabilities import (
     CallableCapabilityProvider,
@@ -47,14 +56,20 @@ from src.skills.validation import check_schema, validate_inputs
 
 __all__ = [
     "AllowAllApprovalGate",
+    "ApprovalConflictError",
     "ApprovalDecision",
+    "ApprovalError",
+    "ApprovalExpiredError",
     "ApprovalGate",
+    "ApprovalNotFoundError",
+    "ApprovalQueue",
     "ApprovalRequest",
     "BlockingApprovalGate",
     "CallableCapabilityProvider",
     "CapabilityProvider",
     "CapabilityRegistry",
     "CapabilityResult",
+    "QueueApprovalGate",
     "SkillApprovalRequired",
     "SkillDefinition",
     "SkillDependencyError",

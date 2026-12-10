@@ -123,8 +123,15 @@ class SkillEngine:
         *,
         user: dict[str, Any] | None = None,
         version: str | None = None,
+        run_id: str | None = None,
     ) -> SkillRunResult:
-        """Run one skill version and return a structured result."""
+        """Run one skill version and return a structured result.
+
+        ``run_id`` may be supplied to resume an earlier run: the queue-backed
+        approval gate honours an approval recorded for the same
+        ``run_id`` / step.  When omitted a fresh id is generated, preserving
+        the Phase 3 behaviour.
+        """
         if not self.enabled:
             raise SkillDisabledError("skill center is disabled")
 
@@ -143,7 +150,9 @@ class SkillEngine:
         self._authorize(skill, user)
         missing = self._preflight_dependencies(skill)
 
-        run_id = f"skill-{self._id_factory()}"
+        run_id = (
+            f"skill-{self._id_factory()}" if run_id is None else str(run_id)
+        )
         started = time.perf_counter()
         outputs: dict[str, Any] = {}
         step_results: list[SkillStepResult] = []

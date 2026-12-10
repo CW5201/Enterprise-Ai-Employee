@@ -1,12 +1,13 @@
-"""Approval gate for high-risk skill steps (Phase 3.1).
+"""Approval gate protocol for high-risk skill steps (Phase 3.1 / 4.1).
 
-Phase 4 will add a persistent approval queue (four-eyes, expiry, resume).  Until
-then the safe default is **block**: a high-risk step is never executed just
-because the caller asked.  The engine asks the gate before invoking the step,
-records ``approval_required``, and stops the run.
+The engine asks a gate before invoking a high-risk step.  Phase 4.1 injects
+:class:`src.skills.approval_queue.QueueApprovalGate` at runtime: it queues the
+request, blocks until a human decides, then honours an ``approved`` decision on
+resume.  :class:`BlockingApprovalGate` remains the fail-closed option for tests
+and deployments that never want to execute high-risk steps automatically.
 
-Keeping this an injected protocol means Phase 4 can pass a real queue-backed
-gate without touching the execution engine.
+Keeping this an injected protocol lets Phase 4 swap gates without touching the
+execution engine.
 """
 
 from __future__ import annotations

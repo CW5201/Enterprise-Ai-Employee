@@ -11,7 +11,12 @@ import os
 from typing import Any
 
 from src.core.config_loader import SkillSettings, get_settings
-from src.skills.approval import ApprovalGate, BlockingApprovalGate
+from src.skills.approval import ApprovalGate
+from src.skills.approval_queue import (
+    QueueApprovalGate,
+    get_approval_queue,
+    reset_approval_queue,
+)
 from src.skills.builtin import build_builtin_registry
 from src.skills.capabilities import CallableCapabilityProvider, CapabilityRegistry
 from src.skills.engine import SkillEngine
@@ -135,7 +140,7 @@ def build_default_engine(
         registry or build_default_registry(),
         capabilities or build_default_capabilities(),
         settings or get_settings().skills,
-        approval_gate=approval_gate or BlockingApprovalGate(),
+        approval_gate=approval_gate or QueueApprovalGate(get_approval_queue()),
         audit_sink=audit_sink,
     )
 
@@ -155,3 +160,4 @@ def reset_skill_engine() -> None:
     global _engine, _engine_settings
     _engine = None
     _engine_settings = None
+    reset_approval_queue()

@@ -655,6 +655,29 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   与前端 test / type-check / build。
 - 详见 [`docs/upgrade/PHASE3_4_REPORT.md`](docs/upgrade/PHASE3_4_REPORT.md)。
 
+### Phase 4.1（升级方案）持久化人工审批队列
+
+高风险技能步骤不再只是“阻断”，而是进入可持久化、可决策的审批队列：
+
+- 新增 `skill_approvals` 表（迁移 `0007_skill_approvals`）：每个
+  `(run_id, step_id)` 一行，字段含技能/步骤/能力/风险/申请人/部门/
+  脱敏载荷/状态/审批人/意见/过期时间。
+- `QueueApprovalGate` 首次到达高风险步骤时写入 `pending` 并继续 **阻断**；
+  只有同一 `run_id` / `step_id` 存在 `approved` 决策时，恢复运行才会执行该步骤。
+- 审批队列默认 `SKILLS_APPROVAL_STORE=memory`（无新增基础设施）；
+  设为 `postgres` 且数据库已配置时跨请求 / 重启持久化。
+- 四眼原则（`SKILLS_FOUR_EYES=true`）：申请人不能审批自己的请求；
+  审批可在 `SKILLS_APPROVAL_EXPIRY_SECONDS` 后自动过期。
+- 新增 `/api/approvals`：
+  `GET /api/approvals`、`GET /api/approvals/{id}`、
+  `POST /api/approvals/{id}/approve`、`POST /api/approvals/{id}/reject`、
+  `POST /api/approvals/expire`。列表 `tasks:read`，决策 `tasks:write`。
+- Vue3 新增「审批中心」页面（`/approvals`）：按状态筛选、查看脱敏载荷、
+  通过 / 拒绝并填写意见。
+- 审批动作本身不执行工具；执行只发生在恢复同一 `run_id` 的运行中，
+  确保“审批”和“执行”是两个独立、可审计的事件。
+- 详见 [`docs/upgrade/PHASE4_1_REPORT.md`](docs/upgrade/PHASE4_1_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |

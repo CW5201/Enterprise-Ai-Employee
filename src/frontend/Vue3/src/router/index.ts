@@ -11,6 +11,7 @@ import EvaluationView from '@/views/evaluation/EvaluationView.vue'
 import SettingsView from '@/views/settings/SettingsView.vue'
 import ToolsView from '@/views/tools/ToolsView.vue'
 import SkillsView from '@/views/skills/SkillsView.vue'
+import ApprovalsView from '@/views/approvals/ApprovalsView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -67,6 +68,12 @@ const router = createRouter({
           name: 'skills',
           component: SkillsView,
           meta: { title: 'Skill 中心' },
+        },
+        {
+          path: 'approvals',
+          name: 'approvals',
+          component: ApprovalsView,
+          meta: { title: '审批中心' },
         },
         {
           path: 'evaluation',

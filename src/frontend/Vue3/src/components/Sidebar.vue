@@ -45,6 +45,10 @@
         <el-icon><MagicStick /></el-icon>
         <span>Skill 中心</span>
       </el-menu-item>
+      <el-menu-item index="/approvals">
+        <el-icon><Checked /></el-icon>
+        <span>审批中心</span>
+      </el-menu-item>
       <el-menu-item index="/evaluation">
         <el-icon><Trophy /></el-icon>
         <span>实验评测</span>
@@ -61,6 +65,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import {
+  Checked,
   Collection,
   Connection,
   DataAnalysis,

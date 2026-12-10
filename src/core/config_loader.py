@@ -538,6 +538,12 @@ class SkillSettings:
     default_timeout_seconds: int = 60
     audit_limit: int = 1000
     allow_unpublished: bool = False
+    # Phase 4.1: human-in-the-loop approval queue.  ``memory`` keeps the queue
+    # process-local (default, no new infrastructure); ``postgres`` persists it
+    # across requests and restarts when a database is configured.
+    approval_store: str = "memory"
+    approval_expiry_seconds: int = 86400
+    four_eyes: bool = True
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> SkillSettings:
@@ -552,6 +558,15 @@ class SkillSettings:
             allow_unpublished=_as_bool(
                 d.get("allow_unpublished"), cls.allow_unpublished,
             ),
+            approval_store=str(
+                d.get("approval_store", cls.approval_store)
+                or cls.approval_store
+            ).strip().lower(),
+            approval_expiry_seconds=int(
+                d.get("approval_expiry_seconds", cls.approval_expiry_seconds)
+                or cls.approval_expiry_seconds
+            ),
+            four_eyes=_as_bool(d.get("four_eyes"), cls.four_eyes),
         )
 
     @property

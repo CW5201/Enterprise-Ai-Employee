@@ -22,6 +22,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routes.analytics import router as analytics_router
+from src.api.routes.approvals import router as approvals_router
 from src.api.routes.audit import router as audit_router
 from src.api.routes.auth import router as auth_router
 from src.api.routes.chat import ChatRequest, ChatResponse
@@ -122,6 +123,11 @@ def create_app() -> FastAPI:
     # Phase 3.3 - Enterprise Skill Center (disabled by default)
     app.include_router(
         skills_router, prefix="/api", dependencies=[Depends(require_authenticated)],
+    )
+    # Phase 4.1 - Human-in-the-loop approval queue
+    app.include_router(
+        approvals_router, prefix="/api",
+        dependencies=[Depends(require_authenticated)],
     )
     # Phase 1.6 - login / refresh must stay reachable without a token.
     app.include_router(auth_router, prefix="/api")

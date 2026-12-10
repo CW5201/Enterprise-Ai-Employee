@@ -4,7 +4,9 @@ Phase 1.1 added the technical ``system_metadata`` table.  Phase 1.2 adds the
 first business-adjacent persistence tables — ``tasks`` and ``reports`` — that
 mirror the process-local stores in ``src/api/routes`` when the
 ``persistence.*_store`` switch is set to ``postgres``.  Phase 1.4 adds
-``audit_logs``, the persistent tool-call audit ledger.
+``audit_logs``, the persistent tool-call audit ledger.  Phase 4.1 adds
+``skill_approvals``, the persistent human-in-the-loop approval queue for
+high-risk skill steps.
 
 No other business table is part of these phases.
 """
@@ -23,6 +25,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -318,6 +321,74 @@ class AuthSessionRecord(Base):
     )
 
 
+class SkillApprovalRecord(Base):
+    """Persistent human-in-the-loop approval for a high-risk skill step (Phase 4.1).
+
+    One row per ``(run_id, step_id)``.  The approval gate writes ``pending``
+    before the high-risk capability runs and never executes the step until the
+    row is ``approved``.  ``payload`` stores a redacted copy of the step inputs
+    so an approver can review what would happen without seeing secrets.
+
+    ``seq`` is a database-generated ordering key, mirroring the other
+    persistence tables; the public approval id remains ``id`` (a UUID string).
+    """
+
+    __tablename__ = "skill_approvals"
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id", "step_id", name="uq_skill_approvals_run_step",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    seq: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=False), nullable=False, unique=True,
+    )
+    department_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("departments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    run_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    skill: Mapped[str] = mapped_column(String(128), nullable=False)
+    version: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="", server_default=text("''"),
+    )
+    step_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    capability: Mapped[str] = mapped_column(String(64), nullable=False)
+    risk_level: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="high", server_default=text("'high'"),
+    )
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="pending",
+        server_default=text("'pending'"),
+        index=True,
+    )
+    requested_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    reason: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''"),
+    )
+    payload: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default=text("'{}'"),
+    )
+    decided_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    comment: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''"),
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+
+
 __all__ = [
     "AuditRecord",
     "AuthSessionRecord",
@@ -326,6 +397,7 @@ __all__ = [
     "ReportRecord",
     "RolePermissionRecord",
     "RoleRecord",
+    "SkillApprovalRecord",
     "SystemMetadata",
     "TaskRecord",
     "UserRecord",

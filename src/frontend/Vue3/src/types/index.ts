@@ -318,6 +318,36 @@ export interface SkillAuditRecord {
   input: unknown
 }
 
+// --- Human-in-the-loop approvals (Phase 4.1) ---
+
+export type ApprovalStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'expired'
+  | string
+
+export interface ApprovalRecord {
+  id: string
+  run_id: string
+  skill: string
+  version: string
+  step_id: string
+  capability: string
+  risk_level: SkillRiskLevel
+  status: ApprovalStatus
+  requested_by?: string | null
+  department_id?: string | null
+  reason: string
+  payload: Record<string, unknown>
+  decided_by?: string | null
+  decided_at?: string | null
+  comment: string
+  expires_at?: string | null
+  created_at: string
+  expired: boolean
+}
+
 // --- Graph ---
 export interface GraphEntity {
   id: string
