@@ -32,6 +32,7 @@ from src.api.routes.graph import router as graph_router
 from src.api.routes.knowledge import router as knowledge_router
 from src.api.routes.mcp import router as mcp_router
 from src.api.routes.reports import router as reports_router
+from src.api.routes.skills import router as skills_router
 from src.api.routes.tasks import router as tasks_router
 from src.auth.dependencies import require_authenticated
 from src.core.exceptions import RetrievalError
@@ -117,6 +118,10 @@ def create_app() -> FastAPI:
     # Phase 2.1 - MCP Tool Center (disabled by default)
     app.include_router(
         mcp_router, prefix="/api", dependencies=[Depends(require_authenticated)],
+    )
+    # Phase 3.3 - Enterprise Skill Center (disabled by default)
+    app.include_router(
+        skills_router, prefix="/api", dependencies=[Depends(require_authenticated)],
     )
     # Phase 1.6 - login / refresh must stay reachable without a token.
     app.include_router(auth_router, prefix="/api")

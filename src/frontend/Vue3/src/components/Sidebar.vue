@@ -41,6 +41,10 @@
         <el-icon><Tools /></el-icon>
         <span>MCP 工具</span>
       </el-menu-item>
+      <el-menu-item index="/skills">
+        <el-icon><MagicStick /></el-icon>
+        <span>Skill 中心</span>
+      </el-menu-item>
       <el-menu-item index="/evaluation">
         <el-icon><Trophy /></el-icon>
         <span>实验评测</span>
@@ -62,6 +66,7 @@ import {
   DataAnalysis,
   Document,
   List,
+  MagicStick,
   Odometer,
   Setting,
   Tools,

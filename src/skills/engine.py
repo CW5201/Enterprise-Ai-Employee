@@ -99,6 +99,23 @@ class SkillEngine:
             or self._settings.allow_unpublished,
         )
 
+    def get_skill(
+        self,
+        name: str,
+        version: str | None = None,
+        *,
+        include_unpublished: bool = False,
+    ) -> SkillDefinition:
+        """Return one runnable skill version (raises when disabled / missing)."""
+        if not self.enabled:
+            raise SkillDisabledError("skill center is disabled")
+        return self._registry.get(
+            name,
+            version,
+            include_unpublished=include_unpublished
+            or self._settings.allow_unpublished,
+        )
+
     def run(
         self,
         skill_name: str,

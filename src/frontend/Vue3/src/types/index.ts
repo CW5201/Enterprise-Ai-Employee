@@ -216,6 +216,108 @@ export interface McpAuditRecord {
   input: unknown
 }
 
+// --- Enterprise Skill Center (Phase 3.3) ---
+
+export type SkillRiskLevel = 'low' | 'medium' | 'high' | string
+
+export type SkillRunStatus =
+  | 'succeeded'
+  | 'failed'
+  | 'approval_required'
+  | 'partial'
+  | string
+
+export type SkillStepStatus =
+  | 'succeeded'
+  | 'failed'
+  | 'skipped'
+  | 'approval_required'
+  | string
+
+export interface SkillStepDefinition {
+  id: string
+  capability: string
+  description: string
+  risk_level: SkillRiskLevel
+  requires_approval: boolean
+  required: boolean
+  on_missing: string
+  on_error: string
+}
+
+export interface SkillDefinition {
+  name: string
+  version: string
+  qualified_name: string
+  description: string
+  status: string
+  risk_level: SkillRiskLevel
+  effective_risk: SkillRiskLevel
+  requires_approval: boolean
+  permissions: string[]
+  tags: string[]
+  input_schema: Record<string, unknown>
+  output_schema: Record<string, unknown>
+  created_at: number
+  published_at: number
+  steps: SkillStepDefinition[]
+}
+
+export interface SkillRunBody {
+  inputs: Record<string, unknown>
+  version?: string | null
+}
+
+export interface SkillApproval {
+  approved: boolean
+  approval_id?: string | null
+  reason?: string
+  metadata?: Record<string, unknown>
+}
+
+export interface SkillStepResult {
+  step_id: string
+  capability: string
+  status: SkillStepStatus
+  ok: boolean
+  risk_level: SkillRiskLevel
+  data: unknown
+  error?: string | null
+  duration_ms: number
+  approval?: SkillApproval | null
+}
+
+export interface SkillRunResult {
+  run_id: string
+  skill: string
+  version: string
+  qualified_name: string
+  status: SkillRunStatus
+  ok: boolean
+  steps: SkillStepResult[]
+  output: Record<string, unknown>
+  error?: string | null
+  duration_ms: number
+  approval_required: boolean
+}
+
+export interface SkillAuditRecord {
+  ts: number
+  run_id: string
+  skill: string
+  version: string
+  step_id?: string | null
+  capability?: string | null
+  status: string
+  ok: boolean
+  risk_level?: SkillRiskLevel | null
+  approval_required: boolean
+  duration_ms: number
+  error?: string | null
+  user?: string | null
+  input: unknown
+}
+
 // --- Graph ---
 export interface GraphEntity {
   id: string
