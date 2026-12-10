@@ -162,8 +162,61 @@ export interface ReportDetail extends ReportRecord {
   markdown: string
 }
 
-// --- Graph ---
+// --- MCP Tool Center ---
 
+export type McpRiskLevel = 'low' | 'medium' | 'high' | string
+
+export interface McpServerStatus {
+  name: string
+  transport: string
+  enabled: boolean
+  reachable: boolean
+  tool_count: number
+  error?: string | null
+}
+
+export interface McpTool {
+  server: string
+  name: string
+  qualified_name: string
+  description: string
+  input_schema: Record<string, unknown>
+  risk_level: McpRiskLevel
+  permissions: string[]
+}
+
+export interface McpCallBody {
+  server: string
+  tool: string
+  arguments: Record<string, unknown>
+}
+
+export interface McpCallResult {
+  server: string
+  tool: string
+  ok: boolean
+  data: unknown
+  error?: string | null
+  duration_ms: number
+  attempts: number
+  risk_level: McpRiskLevel
+}
+
+export interface McpAuditRecord {
+  ts: number
+  server: string
+  tool: string
+  ok: boolean
+  error?: string | null
+  duration_ms: number
+  attempts: number
+  risk_level: McpRiskLevel
+  circuit_open: boolean
+  user?: string | null
+  input: unknown
+}
+
+// --- Graph ---
 export interface GraphEntity {
   id: string
   name: string

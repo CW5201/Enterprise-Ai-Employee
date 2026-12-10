@@ -583,6 +583,23 @@ mcp:
   `tests/integration/test_mcp_http.py`（`MCP_INTEGRATION=1`）。
 - 详见 [`docs/upgrade/PHASE2_3_REPORT.md`](docs/upgrade/PHASE2_3_REPORT.md)。
 
+### Phase 2.4（升级方案）Tool Center 前端与调用审计页面
+
+Vue3 工作台新增「MCP 工具」页面（`/tools`）：
+
+- 服务器：名称、传输、可达状态、启用状态、工具数、错误。
+- 工具目录：`server.tool`、说明、风险等级、所需权限，展开可查看输入
+  Schema；点击「调用」打开参数对话框。
+- 调用：输入 JSON 参数，展示成功 / 失败、耗时、尝试次数与返回数据；
+  调用后自动刷新审计。
+- 调用审计：时间、服务器、工具、结果、风险、耗时、尝试次数、调用者、
+  错误（参数由后端脱敏）。
+- MCP 未启用时页面显示提示，不报错；所有调用仍受后端权限与高风险
+  `admin` 限制。
+- 前端验证：`npm run test`（23 passed）、`npm run type-check`、
+  `npm run build` 均通过。
+- 详见 [`docs/upgrade/PHASE2_4_REPORT.md`](docs/upgrade/PHASE2_4_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |

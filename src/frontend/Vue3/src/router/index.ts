@@ -9,6 +9,7 @@ import GraphView from '@/views/graph/GraphView.vue'
 import ReportsView from '@/views/reports/ReportsView.vue'
 import EvaluationView from '@/views/evaluation/EvaluationView.vue'
 import SettingsView from '@/views/settings/SettingsView.vue'
+import ToolsView from '@/views/tools/ToolsView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -53,6 +54,12 @@ const router = createRouter({
           name: 'reports',
           component: ReportsView,
           meta: { title: '报告中心' },
+        },
+        {
+          path: 'tools',
+          name: 'tools',
+          component: ToolsView,
+          meta: { title: 'MCP 工具中心' },
         },
         {
           path: 'evaluation',

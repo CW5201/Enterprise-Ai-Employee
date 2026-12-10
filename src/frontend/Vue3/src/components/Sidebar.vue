@@ -37,6 +37,10 @@
         <el-icon><Document /></el-icon>
         <span>报告中心</span>
       </el-menu-item>
+      <el-menu-item index="/tools">
+        <el-icon><Tools /></el-icon>
+        <span>MCP 工具</span>
+      </el-menu-item>
       <el-menu-item index="/evaluation">
         <el-icon><Trophy /></el-icon>
         <span>实验评测</span>
@@ -60,6 +64,7 @@ import {
   List,
   Odometer,
   Setting,
+  Tools,
   Trophy,
 } from '@element-plus/icons-vue'
 import { useLayoutStore } from '@/stores/layout'
