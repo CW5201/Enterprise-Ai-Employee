@@ -204,6 +204,19 @@
                 </el-tag>
               </template>
             </el-table-column>
+            <el-table-column label="审批" width="110">
+              <template #default="scope">
+                <el-tag
+                  v-if="scope.row.approval"
+                  size="small"
+                  :type="scope.row.approval.approved ? 'success' : 'warning'"
+                  :title="scope.row.approval.reason"
+                >
+                  {{ scope.row.approval.approved ? '已通过' : '待审批' }}
+                </el-tag>
+                <span v-else>—</span>
+              </template>
+            </el-table-column>
             <el-table-column label="耗时" width="90">
               <template #default="scope">{{ fmtMs(scope.row.duration_ms) }}</template>
             </el-table-column>

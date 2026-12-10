@@ -600,6 +600,61 @@ Vue3 工作台新增「MCP 工具」页面（`/tools`）：
   `npm run build` 均通过。
 - 详见 [`docs/upgrade/PHASE2_4_REPORT.md`](docs/upgrade/PHASE2_4_REPORT.md)。
 
+### Phase 3.1（升级方案）Enterprise Skill Center 核心
+
+Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声明式步骤”的数据，
+不是任意 Python。默认关闭（`SKILLS_ENABLED=false`），启用后：
+
+- 版本/状态：`draft` / `published` / `deprecated` / `disabled`；
+  默认只返回最新 `published` 版本。
+- 输入使用 JSON Schema（`jsonschema` Draft 2020-12）校验，失败返回结构化的
+  `path / message / validator`。
+- 每个步骤只引用一个已注册能力（如 `sql.query`、`email.send`），由
+  `CapabilityRegistry` 注入实现，Skill 不直接 import 工具。
+- 执行引擎负责引用解析、依赖预检、技能级权限、步骤失败策略、审计与审批门。
+- 默认审批门 **阻断** 所有高风险步骤（`approval_required`），不会“调用即执行”；
+  Phase 4 再接入持久化审批队列。
+- 详见 [`docs/upgrade/PHASE3_1_REPORT.md`](docs/upgrade/PHASE3_1_REPORT.md)。
+
+### Phase 3.2（升级方案）四个内置 Skill 与真实端到端
+
+内置技能：`weekly_report`、`business_analysis`、`meeting_management`、
+`task_followup`。能力实现复用既有工具与真实外部服务：
+
+- SQL / 分析 / 图表 / 报告：真实 `data/runtime/wwi.duckdb` + 既有内部工具。
+- 任务 / 日历：通过 `EAE_SKILL_TASKS_API` / `EAE_SKILL_CALENDAR_URL` 走真实 HTTP，
+  未配置回退 `EAE_MCP_*`，仍未配置则明确失败。
+- 邮件：通过 `EAE_SKILL_EMAIL_*` 走真实 SMTP，未配置返回 `sent: false`。
+- 真实端到端测试同时起本地 HTTP 服务与 SMTP 接收端：
+  `tests/integration/test_skills_e2e.py`（8 passed）。默认审批门断言
+  “无事件 / 无任务 / 无邮件”；显式 `AllowAllApprovalGate` 后才真实写入。
+- 详见 [`docs/upgrade/PHASE3_2_REPORT.md`](docs/upgrade/PHASE3_2_REPORT.md)。
+
+### Phase 3.3（升级方案）Skill Center API 与前端
+
+新增 `/api/skills/*`：
+
+- `GET /api/skills` 目录（含 Schema / 步骤 / 风险 / 权限）；
+- `GET /api/skills/{name}` 详情；
+- `POST /api/skills/{name}/run` 运行（输入 JSON 对象）；
+- `GET /api/skills/audit` 运行与步骤审计（`audit:read`）。
+- 错误映射：未启用 `503`、不存在 `404`、缺权限 `403`、输入非法 `422`。
+- 运行请求没有“批准”字段；高风险步骤只能返回 `approval_required`。
+- Vue3 新增「Skill 中心」页面（`/skills`）：技能目录、步骤与输入 Schema、
+  运行对话框、`approval_required` 显著提示、运行审计。
+- 详见 [`docs/upgrade/PHASE3_3_REPORT.md`](docs/upgrade/PHASE3_3_REPORT.md)。
+
+### Phase 3.4（升级方案）审批门收口与验收
+
+- 运行结果按步骤展示状态、风险、耗时、错误与 **审批结论**（已通过 / 待审批），
+  被阻断时明确提示“未执行任何写操作”。
+- 新增 API 验收测试 `tests/integration/test_skills_acceptance.py`：
+  真实 DuckDB 读技能成功；高风险写技能返回 `approval_required` 且写入能力
+  零调用；审计包含阻断步骤；非法输入 `422`；未知技能 `404`。
+- 全量回归覆盖单元、真实 PostgreSQL、MCP/HTTP、API/SSE、真实 Skill 端到端
+  与前端 test / type-check / build。
+- 详见 [`docs/upgrade/PHASE3_4_REPORT.md`](docs/upgrade/PHASE3_4_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |
