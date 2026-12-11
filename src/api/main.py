@@ -35,6 +35,7 @@ from src.api.routes.mcp import router as mcp_router
 from src.api.routes.reports import router as reports_router
 from src.api.routes.skills import router as skills_router
 from src.api.routes.tasks import router as tasks_router
+from src.api.routes.workflows import router as workflows_router
 from src.auth.dependencies import require_authenticated
 from src.core.exceptions import RetrievalError
 from src.graph.builder import DigitalEmployee
@@ -127,6 +128,11 @@ def create_app() -> FastAPI:
     # Phase 4.1 - Human-in-the-loop approval queue
     app.include_router(
         approvals_router, prefix="/api",
+        dependencies=[Depends(require_authenticated)],
+    )
+    # Phase 4.2 - Resumable workflows (disabled by default)
+    app.include_router(
+        workflows_router, prefix="/api",
         dependencies=[Depends(require_authenticated)],
     )
     # Phase 1.6 - login / refresh must stay reachable without a token.

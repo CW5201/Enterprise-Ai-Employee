@@ -575,6 +575,44 @@ class SkillSettings:
 
 
 @dataclass
+class WorkflowSettings:
+    """Resumable workflow settings (Phase 4.2).
+
+    Disabled by default, matching the Skill Center.  When enabled, the built-in
+    workflows are registered and ``/api/workflows`` becomes live.
+
+    - ``store`` selects where runs / events live (``memory`` default).
+    - ``checkpointer`` selects the LangGraph saver: ``memory`` is resumable
+      within the current process; ``postgres`` survives a restart (requires a
+      configured database and ``store=postgres`` for approvals / runs too).
+    """
+
+    enabled: bool = False
+    store: str = "memory"
+    checkpointer: str = "memory"
+    max_steps: int = 50
+    event_limit: int = 2000
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> WorkflowSettings:
+        return cls(
+            enabled=_as_bool(d.get("enabled"), cls.enabled),
+            store=str(d.get("store", cls.store) or cls.store).strip().lower(),
+            checkpointer=str(
+                d.get("checkpointer", cls.checkpointer) or cls.checkpointer
+            ).strip().lower(),
+            max_steps=int(d.get("max_steps", cls.max_steps) or cls.max_steps),
+            event_limit=int(
+                d.get("event_limit", cls.event_limit) or cls.event_limit
+            ),
+        )
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.enabled)
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -592,6 +630,7 @@ class Settings:
     auth: AuthSettings = field(default_factory=AuthSettings)
     mcp: MCPSettings = field(default_factory=MCPSettings)
     skills: SkillSettings = field(default_factory=SkillSettings)
+    workflows: WorkflowSettings = field(default_factory=WorkflowSettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -633,6 +672,7 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         auth=AuthSettings.from_dict(_section(settings_raw, "auth")),
         mcp=MCPSettings.from_dict(_section(settings_raw, "mcp")),
         skills=SkillSettings.from_dict(_section(settings_raw, "skills")),
+        workflows=WorkflowSettings.from_dict(_section(settings_raw, "workflows")),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),
         raw=settings_raw,

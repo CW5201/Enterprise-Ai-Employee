@@ -6,7 +6,8 @@ mirror the process-local stores in ``src/api/routes`` when the
 ``persistence.*_store`` switch is set to ``postgres``.  Phase 1.4 adds
 ``audit_logs``, the persistent tool-call audit ledger.  Phase 4.1 adds
 ``skill_approvals``, the persistent human-in-the-loop approval queue for
-high-risk skill steps.
+high-risk skill steps.  Phase 4.2 adds ``workflow_runs`` / ``workflow_events``
+for resumable LangGraph workflows and their traceable event log.
 
 No other business table is part of these phases.
 """
@@ -389,6 +390,96 @@ class SkillApprovalRecord(Base):
     )
 
 
+class WorkflowRunRecord(Base):
+    """Persisted workflow run + point-in-time status (Phase 4.2).
+
+    One row per started run.  ``thread_id`` is the LangGraph checkpoint thread
+    (equal to ``id`` for a normal run) so a run can be resumed with
+    ``Command(resume=...)``.  ``idempotency_key`` is unique (multiple NULLs are
+    allowed) so re-submitting the same request cannot create a second run.
+
+    ``inputs`` / ``results`` are JSON text, mirroring the other persistence
+    tables; ``results`` holds each workflow step's skill run result.
+    """
+
+    __tablename__ = "workflow_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    seq: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=False), nullable=False, unique=True,
+    )
+    department_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("departments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    workflow_key: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    workflow_name: Mapped[str] = mapped_column(
+        String(128), nullable=False, default="", server_default=text("''"),
+    )
+    definition_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1"),
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending",
+        server_default=text("'pending'"), index=True,
+    )
+    current_step: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    thread_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(200), nullable=True, unique=True,
+    )
+    retry_of: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    inputs: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default=text("'{}'"),
+    )
+    results: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default=text("'{}'"),
+    )
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requested_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
+
+class WorkflowEventRecord(Base):
+    """Append-only event log for one workflow run (Phase 4.2).
+
+    Events make every transition traceable: start, approval wait, resume,
+    step success / failure, cancellation and retry.  ``data`` is redacted JSON.
+    """
+
+    __tablename__ = "workflow_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    seq: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=False), nullable=False, unique=True,
+    )
+    run_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("workflow_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    step_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    data: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default=text("'{}'"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+
+
 __all__ = [
     "AuditRecord",
     "AuthSessionRecord",
@@ -402,4 +493,6 @@ __all__ = [
     "TaskRecord",
     "UserRecord",
     "UserRoleRecord",
+    "WorkflowEventRecord",
+    "WorkflowRunRecord",
 ]

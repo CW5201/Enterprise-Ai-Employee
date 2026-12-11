@@ -19,6 +19,8 @@
 langgraph==0.3.34
 langchain-core==0.3.86
 langchain==0.3.27            # langchain-core.globals imports the top-level package
+# Phase 4.2: durable LangGraph checkpoints for interrupt()/Command(resume=...).
+langgraph-checkpoint-postgres==2.0.25
 
 # --- Backend / API ---------------------------------------------------------
 fastapi==0.141.1

@@ -155,11 +155,14 @@ class TestAlembicMigrations:
         columns = {c["name"] for c in inspector.get_columns("system_metadata")}
         assert columns == {"key", "value", "updated_at"}
 
+        from alembic.script import ScriptDirectory
+
+        head = ScriptDirectory.from_config(alembic_cfg).get_current_head()
         with migrated.engine.connect() as connection:
             revisions = connection.execute(
                 text("SELECT version_num FROM alembic_version")
             ).scalars().all()
-            assert revisions == ["0007_skill_approvals"]
+            assert revisions == [head]
 
     def test_metadata_and_migration_are_in_sync(
         self, migrated: Database, alembic_cfg: Config,

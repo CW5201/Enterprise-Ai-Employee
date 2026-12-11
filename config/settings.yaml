@@ -254,6 +254,17 @@ skills:
   approval_expiry_seconds: ${SKILLS_APPROVAL_EXPIRY_SECONDS:-86400}
   four_eyes: ${SKILLS_FOUR_EYES:-true}
 
+# --- Resumable workflows (Phase 4.2) ---------------------------------------
+# Disabled by default.  `store` selects run/event persistence; `checkpointer`
+# selects the LangGraph saver.  Set both to `postgres` (with a configured
+# database) to survive a restart while waiting for approval.
+workflows:
+  enabled: ${WORKFLOWS_ENABLED:-false}
+  store: ${WORKFLOWS_STORE:-memory}
+  checkpointer: ${WORKFLOWS_CHECKPOINTER:-memory}
+  max_steps: ${WORKFLOWS_MAX_STEPS:-50}
+  event_limit: ${WORKFLOWS_EVENT_LIMIT:-2000}
+
 # --- Verification ----------------------------------------------------------
 # Phase 4 Claim-Evidence Verification.  Thresholds are read by
 # src/core/claim_verifier.py (VerificationConfig.from_section); business

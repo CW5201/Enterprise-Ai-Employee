@@ -678,6 +678,31 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   确保“审批”和“执行”是两个独立、可审计的事件。
 - 详见 [`docs/upgrade/PHASE4_1_REPORT.md`](docs/upgrade/PHASE4_1_REPORT.md)。
 
+### Phase 4.2（升级方案）LangGraph 暂停/恢复与运行事件持久化
+
+高风险步骤不再依赖调用方“重跑一次”，而是由 LangGraph 检查点真正暂停与恢复：
+
+- 新增 `src/workflows/`：`WorkflowDefinition` / `WorkflowStep`、版本注册表、
+  `WorkflowRunner`、检查点工厂、内置工作流。
+- 工作流步骤 = 运行一个已发布 Skill；执行前对本步骤可能触发的全部高风险
+  Skill 步骤做预审批，全部通过后 Skill 只执行一次，避免重复副作用。
+- 每个步骤节点每次执行最多一次 `interrupt()`；恢复后重读审批队列，仍有
+  `pending` 则返回 `waiting_approval` 并自环回同一节点，形成新的暂停。
+- 新增 `workflow_runs` / `workflow_events`（迁移 `0008_workflow_runs`）：
+  运行状态、当前步骤、检查点线程、幂等键、输入/结果，以及 append-only 事件。
+- 新增 `/api/workflows`：
+  `GET /api/workflows`、`GET /api/workflows/runs`、
+  `POST /api/workflows/{key}/runs`、`GET /api/workflows/runs/{id}`、
+  `GET /api/workflows/runs/{id}/events`、
+  `POST /api/workflows/runs/{id}/resume`、
+  `POST /api/workflows/runs/{id}/cancel`、
+  `POST /api/workflows/runs/{id}/retry`。读 `tasks:read`，写 `tasks:write`。
+- 工作流中心默认关闭；`WORKFLOWS_STORE` / `WORKFLOWS_CHECKPOINTER` 默认
+  `memory`，设为 `postgres` 且数据库已配置时运行、事件与检查点跨重启持久化。
+- 真实 PostgreSQL 已验证：进程 1 暂停在 `waiting_approval`，进程 2 从检查点
+  恢复并只执行一次发送；`alembic check` 保持干净。
+- 详见 [`docs/upgrade/PHASE4_2_REPORT.md`](docs/upgrade/PHASE4_2_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |

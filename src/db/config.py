@@ -22,6 +22,7 @@ from src.core.exceptions import ConfigError
 
 __all__ = [
     "build_database_url",
+    "build_libpq_dsn",
     "connect_args",
     "get_database_settings",
     "safe_database_url",
@@ -61,6 +62,20 @@ def build_database_url(settings: DatabaseSettings) -> URL:
 def safe_database_url(settings: DatabaseSettings) -> str:
     """A log/report-safe DSN with the password replaced by ``***``."""
     return build_database_url(settings).render_as_string(hide_password=True)
+
+
+def build_libpq_dsn(settings: DatabaseSettings) -> str:
+    """A psycopg/libpq connection string (driver suffix stripped).
+
+    Phase 4.2 hands this to ``AsyncPostgresSaver.from_conn_string``, which
+    expects a libpq DSN such as ``postgresql://user:pass@host:port/db`` rather
+    than a SQLAlchemy URL.  The password is URL-encoded by SQLAlchemy.
+    """
+    return (
+        build_database_url(settings)
+        .set(drivername="postgresql")
+        .render_as_string(hide_password=False)
+    )
 
 
 def connect_args(settings: DatabaseSettings) -> dict[str, int]:

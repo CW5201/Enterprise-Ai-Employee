@@ -29,12 +29,33 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
+# Phase 4.2: LangGraph's ``AsyncPostgresSaver.setup()`` owns its own tables.
+# They live in the same database but are deliberately outside this migration
+# chain, so autogenerate / ``alembic check`` must ignore them.
+_EXTERNAL_TABLES = {
+    "checkpoints",
+    "checkpoint_blobs",
+    "checkpoint_writes",
+    "checkpoint_migrations",
+}
+
+
+def _include_name(name, type_, parent_names) -> bool:  # noqa: ANN001
+    if type_ == "table" and name in _EXTERNAL_TABLES:
+        return False
+    if type_ in ("index", "unique_constraint", "foreign_key_constraint"):
+        parent = (parent_names or {}).get("table_name")
+        if parent in _EXTERNAL_TABLES:
+            return False
+    return True
+
 
 def _run_migrations(connection) -> None:
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
         compare_type=True,
+        include_name=_include_name,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -49,6 +70,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        include_name=_include_name,
     )
     with context.begin_transaction():
         context.run_migrations()
