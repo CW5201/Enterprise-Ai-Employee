@@ -413,19 +413,47 @@ class _QwenOpenAIBackend(_BaseBackend):
 
 
 class LLMClient:
-    """Single entry point for all model access (Qwen, Phase 1).
+    """Single entry point for all model access.
 
     Backend selection is explicit and environment-driven:
+
+    - ``gateway`` passed / ``LLM_GATEWAY_ENABLED=1`` -> :class:`ModelGateway`
+      (multi-model routing, fallback, budgets; Phase 5.1)
     - ``LLM_BASE_URL`` set          -> live Qwen OpenAI-compatible endpoint
     - ``LLM_FORCE_OFFLINE=1``      -> deterministic offline backend (tests)
     - otherwise                     -> offline backend (no endpoint configured)
+
+    The public ``generate`` / ``generate_structured`` signatures are unchanged;
+    ``task`` / ``node`` are optional keyword arguments used only by the
+    gateway for routing and usage attribution.
     """
 
-    def __init__(self, backend: _BaseBackend | None = None) -> None:
+    def __init__(
+        self,
+        backend: _BaseBackend | None = None,
+        gateway: Any | None = None,
+    ) -> None:
         _load_dotenv()
+        self._gateway: Any | None = gateway
+        self._last_usage: Any | None = None
+        self._backend: _BaseBackend | None = None
+        if gateway is not None:
+            return
         if backend is not None:
             self._backend = backend
-        elif os.environ.get("LLM_FORCE_OFFLINE") == "1" or not os.environ.get("LLM_BASE_URL"):
+            return
+        if os.environ.get("LLM_GATEWAY_ENABLED") == "1":
+            try:
+                from src.core.config_loader import get_settings
+                from src.core.model_gateway import build_gateway_from_settings
+
+                self._gateway = build_gateway_from_settings(get_settings().llm)
+                return
+            except Exception as exc:  # noqa: BLE001 - fall back, never crash import
+                logger.warning(
+                    "model gateway misconfigured (%s); using legacy backend", exc,
+                )
+        if os.environ.get("LLM_FORCE_OFFLINE") == "1" or not os.environ.get("LLM_BASE_URL"):
             self._backend = _OfflineBackend()
         else:
             try:
@@ -436,10 +464,41 @@ class LLMClient:
 
     @property
     def offline(self) -> bool:
+        if self._gateway is not None:
+            return bool(self._gateway.offline)
         return isinstance(self._backend, _OfflineBackend)
 
-    def generate(self, system: str, user: str) -> str:
+    @property
+    def uses_gateway(self) -> bool:
+        return self._gateway is not None
+
+    @property
+    def last_usage(self) -> Any | None:
+        """Usage record of the most recent gateway call (``None`` otherwise)."""
+        return self._last_usage
+
+    def generate(
+        self,
+        system: str,
+        user: str,
+        *,
+        task: str | None = None,
+        node: str | None = None,
+        model: str | None = None,
+    ) -> str:
         """One free-text completion. Raises LLMError on failure."""
+        if self._gateway is not None:
+            try:
+                result = self._gateway.generate(
+                    system, user, task=task, node=node, model=model,
+                )
+            except LLMError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                raise LLMError(f"Gateway call failed: {exc}", retryable=False) from exc
+            self._last_usage = result.usage
+            return result.text
+        assert self._backend is not None
         try:
             return self._backend.complete(system, user)
         except LLMError:
@@ -447,8 +506,32 @@ class LLMClient:
         except Exception as exc:  # noqa: BLE001 - unify ALL provider errors
             raise LLMError(f"LLM call failed: {exc}", retryable=False) from exc
 
-    def generate_structured(self, system: str, user: str, model: type[T]) -> T:
+    def generate_structured(
+        self,
+        system: str,
+        user: str,
+        model: type[T],
+        *,
+        task: str | None = None,
+        node: str | None = None,
+        model_name: str | None = None,
+    ) -> T:
         """One structured completion, always Pydantic-validated."""
+        if self._gateway is not None:
+            try:
+                result = self._gateway.generate_structured(
+                    system, user, model,
+                    task=task, node=node, model=model_name,
+                )
+            except LLMError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                raise LLMError(
+                    f"Gateway structured call failed: {exc}", retryable=False,
+                ) from exc
+            self._last_usage = result.usage
+            return result.value
+        assert self._backend is not None
         try:
             return self._backend.complete_structured(system, user, model)
         except LLMError:

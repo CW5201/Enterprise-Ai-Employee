@@ -29,6 +29,29 @@ llm:
   timeout_seconds: ${LLM_TIMEOUT_SECONDS:-60}
   max_retries: ${LLM_MAX_RETRIES:-2}
   stream: true
+  # Phase 5.1 Model Gateway (opt-in). When gateway_enabled=false the legacy
+  # single-backend path is used and the catalog below is ignored.
+  gateway_enabled: ${LLM_GATEWAY_ENABLED:-false}
+  # Optional catalog of model endpoints. Empty -> a single "default" spec is
+  # derived from provider/base_url/model above. Example:
+  # models:
+  #   - name: qwen-max
+  #     provider: openai
+  #     base_url: ${LLM_BASE_URL:-}
+  #     api_key_env: LLM_API_KEY
+  #     model: qwen-max
+  #     input_cost_per_1m: 0.0
+  #     output_cost_per_1m: 0.0
+  # routes:
+  #   default: [qwen-max]
+  #   node:intent: [qwen-max]
+  #   task:weekly_report: [qwen-max]
+  models: []
+  routes: {}
+  # 0 means unlimited; a positive value enforces a hard/degraded limit.
+  budget:
+    max_tokens_per_call: ${LLM_MAX_TOKENS_PER_CALL:-0}
+    max_cost_usd_per_task: ${LLM_MAX_COST_USD_PER_TASK:-0}
 
 # --- Embedding (BGE-M3) ----------------------------------------------------
 embedding:

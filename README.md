@@ -724,6 +724,24 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   `build` 均通过。
 - 详见 [`docs/upgrade/PHASE4_3_REPORT.md`](docs/upgrade/PHASE4_3_REPORT.md)。
 
+### Phase 5.1（升级方案）Model Gateway 核心
+
+在 `LLMClient` 旧接口之下引入可选的模型网关门：
+
+- 新增 `src/core/model_gateway.py`：`ModelSpec` 模型目录、按 task / node
+  路由、有序 fallback、单次 token 预算、任务成本预算、`UsageLedger`
+  用量与成本聚合。
+- `LLMClient` 对外签名不变，新增可选 `task` / `node` 关键字参数；设置
+  `LLM_GATEWAY_ENABLED=1`（或直接注入 `gateway=`）时内部委托网关，
+  否则保持 Phase 1 的单后端行为。
+- 支持 OpenAI-compatible HTTP 与离线 provider；API Key 只从
+  `ModelSpec.api_key_env` 指定的环境变量读取。
+- `config/settings.yaml` 新增 `llm.gateway_enabled`、`llm.models`、
+  `llm.routes`、`llm.budget`；默认关闭，既有部署不受影响。
+- 新增 19 条单测：路由优先级、fallback、预算、成本、用量账本、
+  配置解析、`LLMClient` 委托。
+- 详见 [`docs/upgrade/PHASE5_1_REPORT.md`](docs/upgrade/PHASE5_1_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |

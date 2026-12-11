@@ -141,9 +141,18 @@ class LLMSettings:
     max_tokens: int = 2048
     timeout_seconds: int = 60
     max_retries: int = 2
+    # Phase 5.1 Model Gateway (opt-in; disabled keeps Phase 1 behaviour).
+    gateway_enabled: bool = False
+    models: list[dict[str, Any]] = field(default_factory=list)
+    routes: dict[str, Any] = field(default_factory=dict)
+    max_tokens_per_call: int = 0
+    max_cost_usd_per_task: float = 0.0
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> LLMSettings:
+        raw_models = d.get("models") or []
+        raw_routes = d.get("routes") or {}
+        budget = d.get("budget") or {}
         return cls(
             provider=str(d.get("provider", cls.provider)),
             base_url=str(d.get("base_url", "")),
@@ -153,6 +162,24 @@ class LLMSettings:
             max_tokens=int(d.get("max_tokens", cls.max_tokens)),
             timeout_seconds=int(d.get("timeout_seconds", cls.timeout_seconds)),
             max_retries=int(d.get("max_retries", cls.max_retries)),
+            gateway_enabled=_as_bool(
+                d.get("gateway_enabled", cls.gateway_enabled),
+                cls.gateway_enabled,
+            ),
+            models=(
+                [dict(item) for item in raw_models if isinstance(item, dict)]
+                if isinstance(raw_models, list)
+                else []
+            ),
+            routes=dict(raw_routes) if isinstance(raw_routes, dict) else {},
+            max_tokens_per_call=int(
+                budget.get("max_tokens_per_call", cls.max_tokens_per_call)
+                or cls.max_tokens_per_call
+            ),
+            max_cost_usd_per_task=float(
+                budget.get("max_cost_usd_per_task", cls.max_cost_usd_per_task)
+                or cls.max_cost_usd_per_task
+            ),
         )
 
 

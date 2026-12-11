@@ -63,6 +63,15 @@ class LLMError(AppError):
         self.retryable = retryable
 
 
+class BudgetExceededError(LLMError):
+    """A model call would exceed a configured token / cost budget (Phase 5)."""
+
+    code = "budget_exceeded"
+
+    def __init__(self, message: str, **kwargs: Any) -> None:
+        super().__init__(message, retryable=False, **kwargs)
+
+
 class SQLGuardError(AppError):
     """The SQL safety guard rejected a statement."""
 
@@ -167,6 +176,7 @@ __all__ = [
     "AppError",
     "ConfigError",
     "LLMError",
+    "BudgetExceededError",
     "SQLGuardError",
     "SQLExecutionError",
     "KnowledgeBaseError",
