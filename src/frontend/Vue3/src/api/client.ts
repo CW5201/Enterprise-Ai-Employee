@@ -19,9 +19,17 @@ class ApiClient {
     }
   }
 
-  async post<T>(url: string, data?: unknown): Promise<T> {
+  async post<T>(
+    url: string,
+    data?: unknown,
+    headers?: Record<string, string>,
+  ): Promise<T> {
     try {
-      const res = await this.http.post<T>(url, data)
+      const res = await this.http.post<T>(
+        url,
+        data,
+        headers ? { headers } : undefined,
+      )
       return res.data
     } catch (err) {
       throw normalizeError(err)

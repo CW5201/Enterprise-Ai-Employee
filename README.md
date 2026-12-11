@@ -703,6 +703,27 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   恢复并只执行一次发送；`alembic check` 保持干净。
 - 详见 [`docs/upgrade/PHASE4_2_REPORT.md`](docs/upgrade/PHASE4_2_REPORT.md)。
 
+### Phase 4.3（升级方案）任务中心、工作流设计与 SSE 事件流
+
+工作流运行现在有可视化界面与实时事件流：
+
+- 新增 `GET /api/workflows/runs/{id}/events/stream`：`text/event-stream`
+  流式返回。先回放已产生事件，再轮询（默认 1s）直到终态；帧类型为
+  `workflow_event` / `run_status` / `run_finished` / `run_missing`。
+  仅需 `tasks:read`，沿用部门隔离与 `WORKFLOWS_ENABLED` 开关。
+- Vue3 新增「任务中心」（`/workflows`）：启动工作流、按状态筛选运行、
+  查看输入/结果、实时事件时间线，以及恢复 / 取消 / 重试。
+- Vue3 新增「工作流设计」（`/workflows/designer`）：只读展示内置工作流的
+  步骤流水线、技能绑定、执行条件与失败策略，并可直接跳转启动。
+- 新增 `src/api/workflows.ts`：REST 客户端、生命周期纯函数
+  （`statusText` / `statusTag` / `canResume` / `canCancel` / `canRetry`）、
+  SSE 帧解析（`parseWorkflowStreamFrame`）与 fetch 流式消费
+  （`streamRunEvents`）。
+- `client.post` 新增可选 headers，用于透传 `Idempotency-Key`。
+- 前端单测覆盖生命周期判定与 SSE 帧解析；`type-check` / `test` /
+  `build` 均通过。
+- 详见 [`docs/upgrade/PHASE4_3_REPORT.md`](docs/upgrade/PHASE4_3_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |

@@ -17,10 +17,14 @@ LangGraph ``interrupt()`` and only resumes when the queue row is approved.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.auth.dependencies import CurrentUser, require_permission
@@ -33,14 +37,19 @@ from src.workflows.errors import (
     WorkflowResumeError,
     WorkflowValidationError,
 )
-from src.workflows.models import WorkflowDefinition
+from src.workflows.models import TERMINAL_STATUSES, WorkflowDefinition
 from src.workflows.runtime import get_workflow_runner
 
 logger = logging.getLogger("eae.api.workflows")
 
 router = APIRouter(tags=["workflows"])
 
-__all__ = ["get_runner", "reset_runner", "router"]
+__all__ = [
+    "get_runner",
+    "reset_runner",
+    "router",
+    "stream_run_events",
+]
 
 
 def get_runner():
@@ -276,6 +285,79 @@ def list_events(
         _event_out(event)
         for event in get_runner().events(run_id, limit=limit, offset=offset)
     ]
+
+
+def _sse(payload: dict[str, Any]) -> str:
+    return (
+        f"data: {json.dumps(payload, ensure_ascii=False, default=str)}\n\n"
+    )
+
+
+async def _stream_frames(
+    run_id: str,
+    runner: Any,
+    *,
+    poll_seconds: float,
+    request: Request | None = None,
+) -> AsyncIterator[str]:
+    """Yield SSE frames until the run reaches a terminal status.
+
+    Existing events are replayed first (``offset = already sent``), then new
+    events are polled.  The event log is append-only, so the count is a stable
+    cursor.  Synchronous store reads run in a thread to keep the event loop
+    responsive for PostgreSQL-backed deployments.
+    """
+    cursor = 0
+    last_status: str | None = None
+    while True:
+        if request is not None and await request.is_disconnected():
+            return
+        events = await asyncio.to_thread(runner.events, run_id, 200, cursor)
+        for event in events:
+            cursor += 1
+            yield _sse({"type": "workflow_event", "event": event})
+        run = await asyncio.to_thread(runner.get_run, run_id)
+        if run is None:
+            yield _sse({"type": "run_missing", "run_id": run_id})
+            return
+        current = run.get("status")
+        if current != last_status:
+            last_status = current
+            yield _sse({"type": "run_status", "run": _run_out(run).model_dump()})
+        if current in TERMINAL_STATUSES:
+            yield _sse({
+                "type": "run_finished",
+                "run": _run_out(run).model_dump(),
+            })
+            return
+        await asyncio.sleep(poll_seconds)
+
+
+@router.get(
+    "/workflows/runs/{run_id}/events/stream",
+    dependencies=[Depends(require_permission("tasks:read"))],
+)
+async def stream_run_events(
+    run_id: str,
+    request: Request,
+    poll_seconds: float = Query(default=1.0, ge=0.1, le=10.0),
+    user: CurrentUser = None,
+) -> StreamingResponse:
+    """Server-Sent Events stream of one run's event log (Phase 4.3)."""
+    _require_enabled()
+    run = _get_run_or_404(run_id)
+    _require_visible(run, user)
+    return StreamingResponse(
+        _stream_frames(
+            run_id, get_runner(), poll_seconds=poll_seconds, request=request,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post(

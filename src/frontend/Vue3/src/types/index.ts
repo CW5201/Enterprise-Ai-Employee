@@ -348,6 +348,80 @@ export interface ApprovalRecord {
   expired: boolean
 }
 
+// --- Resumable workflows (Phase 4.2 / 4.3) ---
+
+export type WorkflowRunStatus =
+  | 'pending'
+  | 'running'
+  | 'waiting_approval'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | string
+
+export interface WorkflowStepDefinition {
+  id: string
+  skill: string
+  version?: string | null
+  description: string
+  inputs: Record<string, unknown>
+  when?: unknown
+  on_error: string
+}
+
+export interface WorkflowDefinition {
+  key: string
+  name: string
+  version: number
+  qualified_name: string
+  description: string
+  steps: WorkflowStepDefinition[]
+}
+
+export interface WorkflowRunRecord {
+  id: string
+  workflow_key: string
+  workflow_name: string
+  definition_version: number
+  status: WorkflowRunStatus
+  current_step?: string | null
+  thread_id: string
+  idempotency_key?: string | null
+  retry_of?: string | null
+  inputs: Record<string, unknown>
+  results: Record<string, unknown>
+  error?: string | null
+  requested_by?: string | null
+  department_id?: string | null
+  created_at: string
+  updated_at: string
+  completed_at?: string | null
+}
+
+export interface WorkflowEventRecord {
+  id: string
+  run_id: string
+  type: string
+  step_id?: string | null
+  status?: string | null
+  data: Record<string, unknown>
+  created_at: string
+}
+
+export type WorkflowStreamFrameType =
+  | 'workflow_event'
+  | 'run_status'
+  | 'run_finished'
+  | 'run_missing'
+  | string
+
+export interface WorkflowStreamFrame {
+  type: WorkflowStreamFrameType
+  event?: WorkflowEventRecord
+  run?: WorkflowRunRecord
+  run_id?: string
+}
+
 // --- Graph ---
 export interface GraphEntity {
   id: string

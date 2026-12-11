@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -159,6 +160,50 @@ class TestWorkflowApiLifecycle:
         with pytest.raises(HTTPException) as exc:
             await wf_route.start_run(
                 "demo_flow", _body(text="x"), None, user=_user(),
+            )
+        assert exc.value.status_code == 503
+
+
+class _FakeRequest:
+    async def is_disconnected(self) -> bool:
+        return False
+
+
+class TestWorkflowEventStream:
+    async def test_replays_events_and_finishes(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        runner, _, _, _ = _harness()
+        _patch(monkeypatch, runner)
+        run = await runner.start(
+            runner.registry.get("demo_flow"),
+            {"text": "hello", "send": False},
+            user=_user(username="alice"),
+        )
+        response = await wf_route.stream_run_events(
+            run["id"], _FakeRequest(), poll_seconds=0.1, user=_user(),
+        )
+        frames = [chunk async for chunk in response.body_iterator]
+        payloads = [json.loads(frame[len("data: "):].strip()) for frame in frames]
+
+        event_types = [
+            p["event"]["type"]
+            for p in payloads
+            if p["type"] == "workflow_event"
+        ]
+        assert "run_started" in event_types
+        assert "step_succeeded" in event_types
+        assert payloads[-1]["type"] == "run_finished"
+        assert payloads[-1]["run"]["status"] == "succeeded"
+
+    async def test_disabled_stream_is_503(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        runner, _, _, _ = _harness()
+        _patch(monkeypatch, runner, enabled=False)
+        with pytest.raises(HTTPException) as exc:
+            await wf_route.stream_run_events(
+                "any", _FakeRequest(), poll_seconds=0.1, user=_user(),
             )
         assert exc.value.status_code == 503
 

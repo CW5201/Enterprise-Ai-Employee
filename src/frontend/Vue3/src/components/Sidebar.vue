@@ -49,6 +49,14 @@
         <el-icon><Checked /></el-icon>
         <span>审批中心</span>
       </el-menu-item>
+      <el-menu-item index="/workflows">
+        <el-icon><Operation /></el-icon>
+        <span>任务中心</span>
+      </el-menu-item>
+      <el-menu-item index="/workflows/designer">
+        <el-icon><Share /></el-icon>
+        <span>工作流设计</span>
+      </el-menu-item>
       <el-menu-item index="/evaluation">
         <el-icon><Trophy /></el-icon>
         <span>实验评测</span>
@@ -73,7 +81,9 @@ import {
   List,
   MagicStick,
   Odometer,
+  Operation,
   Setting,
+  Share,
   Tools,
   Trophy,
 } from '@element-plus/icons-vue'
