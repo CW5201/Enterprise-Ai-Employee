@@ -182,6 +182,20 @@ def record_tool_calls(
         _audit_logs[row["id"]] = row
     _evict_oldest()
     _mirror_audit(rows)
+    # Phase 5.2: mirror the same redacted ledger into the task trace so tools
+    # appear alongside model calls in one trace view.  Best-effort; tracing must
+    # never break the audit write or the successful task.
+    try:
+        from src.trace.runtime import get_trace_service
+
+        get_trace_service().record_tool_calls(
+            rows,
+            request_id=request_id,
+            task=question,
+            department_id=department_id,
+        )
+    except Exception:  # noqa: BLE001 - observational only
+        logger.warning("trace tool invocations could not be recorded", exc_info=True)
     return len(rows)
 
 

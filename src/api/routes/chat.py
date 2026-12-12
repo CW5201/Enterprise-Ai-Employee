@@ -80,8 +80,18 @@ def chat(
     if not text:
         raise HTTPException(status_code=400, detail="`message` must be a non-empty string")
 
+    department_id = department_for_write(user)
+    # Phase 5.2: the run generates its own request id, but the department must
+    # be visible to the trace records written while the graph runs.  Binding the
+    # department (and query) here lets ``DigitalEmployee.run`` fill in the
+    # request id without every test double needing a new keyword argument.
+    from src.trace.context import set_trace_context
+
+    set_trace_context(task=text, department_id=department_id)
     try:
-        final: AgentState = _employee(request).run(text, request_id=body.request_id)
+        final: AgentState = _employee(request).run(
+            text, request_id=body.request_id,
+        )
     except Exception as exc:  # noqa: BLE001 - surface a structured error, never a 500 stack
         logger.exception("pipeline failed for request %s", body.request_id)
         # Keep the raw exception in the server log; the client gets a short,
@@ -123,7 +133,6 @@ def chat(
     # or a failed run has nothing to export, and the caller already sees the
     # outcome in the response.  A report failure is logged, never allowed to
     # fail a successful task.
-    department_id = department_for_write(user)
     if should_record_report(status=payload["status"], answer=payload["answer"]):
         try:
             record_run_report(

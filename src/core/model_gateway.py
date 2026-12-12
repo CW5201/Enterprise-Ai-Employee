@@ -146,6 +146,7 @@ class Usage:
     latency_ms: float
     attempts: int
     fallback_from: str | None = None
+    node: str | None = None
     offline: bool = False
     estimated_tokens: bool = False
     created_at: str = field(default_factory=_iso_now)
@@ -155,6 +156,7 @@ class Usage:
             "task": self.task,
             "model": self.model,
             "provider": self.provider,
+            "node": self.node,
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "total_tokens": self.total_tokens,
@@ -192,15 +194,31 @@ class ProviderResult:
 
 
 class UsageLedger:
-    """Thread-safe, process-local record of model calls."""
+    """Thread-safe, process-local record of model calls.
 
-    def __init__(self) -> None:
+    ``sink`` is an optional best-effort callback invoked once per record (the
+    Phase 5.2 trace store attaches one so calls are persisted without changing
+    any caller).  A failing sink is logged and never breaks the model call.
+    """
+
+    def __init__(self, sink: Any | None = None) -> None:
         self._entries: list[Usage] = []
+        self._sink = sink
         self._lock = threading.Lock()
+
+    def set_sink(self, sink: Any | None) -> None:
+        with self._lock:
+            self._sink = sink
 
     def record(self, usage: Usage) -> None:
         with self._lock:
             self._entries.append(usage)
+            sink = self._sink
+        if sink is not None:
+            try:
+                sink(usage)
+            except Exception:  # noqa: BLE001 - observability is best-effort
+                logger.warning("usage ledger sink failed", exc_info=True)
 
     def entries(self) -> list[Usage]:
         with self._lock:
@@ -623,6 +641,7 @@ class ModelGateway:
         provider_result: ProviderResult,
         *,
         task: str | None,
+        node: str | None,
         latency_ms: float,
         attempts: int,
         fallback_from: str | None,
@@ -642,6 +661,7 @@ class ModelGateway:
             latency_ms=latency_ms,
             attempts=attempts,
             fallback_from=fallback_from,
+            node=node,
             offline=(
                 spec.provider == "offline" or not spec.base_url
             ),
@@ -705,6 +725,7 @@ class ModelGateway:
         model: str | None,
         max_tokens: int | None,
     ) -> GatewayResult:
+        task = task or get_model_task()
         chain = self.resolve_route(task=task, node=node, model=model)
         errors: list[str] = []
         fallback_from: str | None = None
@@ -758,6 +779,7 @@ class ModelGateway:
                     spec,
                     provider_result,
                     task=task,
+                    node=node,
                     latency_ms=elapsed_ms,
                     attempts=attempt,
                     fallback_from=(
@@ -782,7 +804,9 @@ class ModelGateway:
         )
 
 
-def build_gateway_from_settings(llm_settings: Any) -> ModelGateway:
+def build_gateway_from_settings(
+    llm_settings: Any, *, ledger: UsageLedger | None = None,
+) -> ModelGateway:
     """Build a gateway from :class:`LLMSettings` (duck-typed)."""
     raw_models = list(getattr(llm_settings, "models", None) or [])
     specs: list[ModelSpec] = []
@@ -819,7 +843,7 @@ def build_gateway_from_settings(llm_settings: Any) -> ModelGateway:
             getattr(llm_settings, "max_cost_usd_per_task", 0.0)
         ),
     )
-    return ModelGateway(specs, routes=routes, budget=budget)
+    return ModelGateway(specs, routes=routes, budget=budget, ledger=ledger)
 
 
 # ---------------------------------------------------------------------------

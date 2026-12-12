@@ -640,6 +640,34 @@ class WorkflowSettings:
 
 
 @dataclass
+class TraceSettings:
+    """Agent Trace / cost aggregation settings (Phase 5.2).
+
+    Disabled by default.  ``store`` selects the trace repository: ``memory``
+    keeps records in-process (capped), ``postgres`` persists them and requires a
+    configured database.  Reads and writes are no-ops while disabled.
+    """
+
+    enabled: bool = False
+    store: str = "memory"
+    max_records: int = 5000
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> TraceSettings:
+        return cls(
+            enabled=_as_bool(d.get("enabled"), cls.enabled),
+            store=str(d.get("store", cls.store) or cls.store).strip().lower(),
+            max_records=int(
+                d.get("max_records", cls.max_records) or cls.max_records
+            ),
+        )
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.enabled)
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -658,6 +686,7 @@ class Settings:
     mcp: MCPSettings = field(default_factory=MCPSettings)
     skills: SkillSettings = field(default_factory=SkillSettings)
     workflows: WorkflowSettings = field(default_factory=WorkflowSettings)
+    trace: TraceSettings = field(default_factory=TraceSettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -700,6 +729,7 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         mcp=MCPSettings.from_dict(_section(settings_raw, "mcp")),
         skills=SkillSettings.from_dict(_section(settings_raw, "skills")),
         workflows=WorkflowSettings.from_dict(_section(settings_raw, "workflows")),
+        trace=TraceSettings.from_dict(_section(settings_raw, "trace")),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),
         raw=settings_raw,

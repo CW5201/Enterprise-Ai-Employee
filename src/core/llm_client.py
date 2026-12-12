@@ -438,6 +438,7 @@ class LLMClient:
         self._last_usage: Any | None = None
         self._backend: _BaseBackend | None = None
         if gateway is not None:
+            self._attach_trace_sink(gateway)
             return
         if backend is not None:
             self._backend = backend
@@ -448,6 +449,7 @@ class LLMClient:
                 from src.core.model_gateway import build_gateway_from_settings
 
                 self._gateway = build_gateway_from_settings(get_settings().llm)
+                self._attach_trace_sink(self._gateway)
                 return
             except Exception as exc:  # noqa: BLE001 - fall back, never crash import
                 logger.warning(
@@ -461,6 +463,70 @@ class LLMClient:
             except LLMError:
                 logger.warning("LLM endpoint misconfigured; falling back to offline backend")
                 self._backend = _OfflineBackend()
+
+    @staticmethod
+    def _attach_trace_sink(gateway: Any) -> None:
+        """Attach the Phase 5.2 usage sink when a gateway is in use."""
+        try:
+            from src.trace.integration import attach_usage_sink
+
+            attach_usage_sink(gateway)
+        except Exception:  # noqa: BLE001 - tracing is optional
+            logger.warning("could not attach the trace usage sink", exc_info=True)
+
+    @staticmethod
+    def _current_node(node: str | None) -> str | None:
+        """Use the enclosing trace stage when a caller does not name a node."""
+        if node:
+            return node
+        try:
+            from src.trace.context import get_trace_node
+
+            return get_trace_node()
+        except Exception:  # noqa: BLE001 - tracing is optional
+            return None
+
+    def _record_legacy_usage(
+        self,
+        system: str,
+        user: str,
+        output: str,
+        *,
+        started: float,
+        node: str | None,
+    ) -> None:
+        """Best-effort trace record for the legacy single-backend path."""
+        try:
+            from src.trace.integration import (
+                estimated_usage,
+                record_usage,
+                trace_enabled,
+            )
+
+            if not trace_enabled():
+                return
+            backend = self._backend
+            model = str(
+                getattr(backend, "model", "")
+                or ("offline" if self.offline else type(backend).__name__)
+            )
+            provider = str(
+                getattr(backend, "provider", "")
+                or ("offline" if self.offline else "qwen")
+            )
+            usage = estimated_usage(
+                system=system,
+                user=user,
+                output=output,
+                model=model,
+                provider=provider,
+                latency_ms=(time.perf_counter() - started) * 1000.0,
+                node=node,
+                offline=self.offline,
+            )
+            record_usage(usage)
+        except Exception:  # noqa: BLE001 - tracing must not break a call
+            logger.warning("could not record legacy model usage", exc_info=True)
 
     @property
     def offline(self) -> bool:
@@ -487,6 +553,7 @@ class LLMClient:
         model: str | None = None,
     ) -> str:
         """One free-text completion. Raises LLMError on failure."""
+        node = self._current_node(node)
         if self._gateway is not None:
             try:
                 result = self._gateway.generate(
@@ -499,12 +566,17 @@ class LLMClient:
             self._last_usage = result.usage
             return result.text
         assert self._backend is not None
+        started = time.perf_counter()
         try:
-            return self._backend.complete(system, user)
+            output = self._backend.complete(system, user)
         except LLMError:
             raise
         except Exception as exc:  # noqa: BLE001 - unify ALL provider errors
             raise LLMError(f"LLM call failed: {exc}", retryable=False) from exc
+        self._record_legacy_usage(
+            system, user, str(output), started=started, node=node,
+        )
+        return output
 
     def generate_structured(
         self,
@@ -517,6 +589,7 @@ class LLMClient:
         model_name: str | None = None,
     ) -> T:
         """One structured completion, always Pydantic-validated."""
+        node = self._current_node(node)
         if self._gateway is not None:
             try:
                 result = self._gateway.generate_structured(
@@ -532,12 +605,21 @@ class LLMClient:
             self._last_usage = result.usage
             return result.value
         assert self._backend is not None
+        started = time.perf_counter()
         try:
-            return self._backend.complete_structured(system, user, model)
+            value = self._backend.complete_structured(system, user, model)
         except LLMError:
             raise
         except Exception as exc:  # noqa: BLE001
             raise LLMError(f"Structured LLM call failed: {exc}", retryable=False) from exc
+        try:
+            rendered = value.model_dump_json()
+        except Exception:  # noqa: BLE001 - duck-typed value from a test backend
+            rendered = str(value)
+        self._record_legacy_usage(
+            system, user, rendered, started=started, node=node,
+        )
+        return value
 
 
 __all__ = ["LLMClient"]

@@ -46,8 +46,11 @@ from src.api.routes.reports import record_run_report, should_record_report
 from src.api.routes.tasks import record_task, task_status_for_run
 from src.auth.dependencies import CurrentUser, require_permission
 from src.auth.scope import department_for_write
+from src.core.model_gateway import set_model_task
 from src.core.observability import observe, set_task_latencies
 from src.core.state import APPEND_CHANNELS
+from src.trace.context import set_trace_context
+from src.trace.runtime import get_trace_service
 
 router = APIRouter(tags=["chat-stream"])
 logger = logging.getLogger("eae.api.chat_stream")
@@ -223,6 +226,21 @@ async def chat_stream(
     # route body makes the table visible to every __next__() call.
     set_task_latencies(final_state["latency"])
 
+    # Phase 5.2: same reasoning for the trace context / model task.  Binding
+    # here makes every generator step and every model call see the request id;
+    # the usage sink then persists model calls with the correct attribution.
+    trace_service = get_trace_service()
+    resolved_request_id = str(final_state["request_id"])
+    set_trace_context(
+        request_id=resolved_request_id, task=text, department_id=department_id,
+    )
+    set_model_task(resolved_request_id)
+    trace_service.record_event(
+        "task_started",
+        status="running",
+        data={"question_chars": len(text)},
+    )
+
     def _sse_generator() -> Generator[str, None, None]:
         # --- initial event ---
         yield _sse_event({"type": "task_started", "timestamp": _ts(), "step": "intent", "status": "running", "payload": {"message": text}})
@@ -342,6 +360,19 @@ async def chat_stream(
             except Exception:  # noqa: BLE001
                 logger.exception("failed to record tool audit for streamed run")
 
+            # Phase 5.2: close the trace lifecycle after the terminal status is
+            # known.  Metadata only (no answer / question body).
+            trace_service.record_event(
+                "task_finished",
+                status=terminal_status,
+                data={
+                    "route": str(final_state.get("route") or ""),
+                    "answer_chars": len(terminal_answer),
+                    "total_ms": (final_state.get("latency") or {}).get("total_ms"),
+                    "tool_calls": len(final_state.get("tool_calls") or []),
+                },
+            )
+
             yield _sse_event({
                 "type": "completed",
                 "timestamp": _ts(),
@@ -349,8 +380,13 @@ async def chat_stream(
                 "status": "ok",
                 "payload": completed_payload,
             })
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             logger.exception("stream pipeline failed")
+            trace_service.record_event(
+                "task_failed",
+                status="error",
+                data={"error": type(exc).__name__},
+            )
             # Surface a safe, generic message to the client; the internal
             # exception detail stays in the server log (never a stack trace
             # or secret in the SSE stream).

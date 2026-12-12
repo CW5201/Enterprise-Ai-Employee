@@ -742,6 +742,26 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   配置解析、`LLMClient` 委托。
 - 详见 [`docs/upgrade/PHASE5_1_REPORT.md`](docs/upgrade/PHASE5_1_REPORT.md)。
 
+### Phase 5.2（升级方案）Agent Trace 持久化 / Trace API / 成本聚合
+
+把网关用量、工具调用和任务事件变成可查询的观测数据：
+
+- 新增迁移 `0009_trace_records`：`model_calls`、`tool_invocations`、
+  `task_events`，按 `request_id` 索引，可选 `department_id` 部门隔离。
+- 新增 `src/trace/`：请求 / 任务 / 部门上下文、当前节点、内存与
+  PostgreSQL 仓储、记录与查询服务、`UsageLedger` sink、legacy 估算用量。
+- 新增只读 API：`/api/trace/tasks/{request_id}`、`/api/trace/model-calls`、
+  `/api/trace/tool-invocations`、`/api/trace/events`、`/api/trace/costs`；
+  复用 `tasks:read` 与既有 `DataScope`。
+- `@observe` 记录阶段事件并绑定节点，模型调用可自动归属到
+  `intent` / `routing` / `answer_generation` 等阶段；SSE 路由在异步
+  路由体绑定上下文，保持既有事件顺序不变。
+- `TRACE_ENABLED=false`（默认）：不写库、查询返回空；`TRACE_STORE`
+  可选 `memory` / `postgres`，数据库未配置时告警并回退内存。
+- 新增 25 条单测 + 5 条真实 PostgreSQL 集成测试；全量 907 条单测通过，
+  `alembic check` 无漂移。
+- 详见 [`docs/upgrade/PHASE5_2_REPORT.md`](docs/upgrade/PHASE5_2_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |

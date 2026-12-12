@@ -288,6 +288,16 @@ workflows:
   max_steps: ${WORKFLOWS_MAX_STEPS:-50}
   event_limit: ${WORKFLOWS_EVENT_LIMIT:-2000}
 
+# --- Agent Trace / model + tool observability (Phase 5.2) ------------------
+# Disabled by default.  When enabled, every LLM call, tool invocation and task
+# lifecycle event is recorded (metadata only; prompts / answers are not
+# stored).  `store` selects memory (capped, process-local) or postgres
+# (requires POSTGRES_ENABLED=true / DATABASE_URL).
+trace:
+  enabled: ${TRACE_ENABLED:-false}
+  store: ${TRACE_STORE:-memory}
+  max_records: ${TRACE_MAX_RECORDS:-5000}
+
 # --- Verification ----------------------------------------------------------
 # Phase 4 Claim-Evidence Verification.  Thresholds are read by
 # src/core/claim_verifier.py (VerificationConfig.from_section); business

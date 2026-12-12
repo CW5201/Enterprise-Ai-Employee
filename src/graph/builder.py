@@ -199,14 +199,64 @@ class DigitalEmployee:
         )
         self.phase4 = phase4
 
-    def run(self, user_query: str, *, request_id: str | None = None) -> AgentState:
+    def run(
+        self,
+        user_query: str,
+        *,
+        request_id: str | None = None,
+        department_id: str | None = None,
+    ) -> AgentState:
         state: AgentState = make_state(user_query, request_id=request_id)
         set_task_latencies(state["latency"])
-        # Wrap the whole run in one observe stage so ``total_ms`` is
-        # written into the latency table alongside the per-stage entries.
-        with observe("total_ms"):
-            result = self._graph.invoke(state)
-        return cast(AgentState, result)
+
+        # Phase 5.2: bind the task trace context / model task for the whole run
+        # so model usage and tool-call hooks can attribute records without every
+        # node carrying a request id.  Both are cheap no-ops when tracing off.
+        from src.core.model_gateway import reset_model_task, set_model_task
+        from src.trace.context import trace_scope
+        from src.trace.runtime import get_trace_service
+
+        trace = get_trace_service()
+        resolved_request_id = str(state["request_id"])
+        model_token = set_model_task(resolved_request_id)
+        try:
+            with trace_scope(
+                request_id=resolved_request_id,
+                task=user_query,
+                department_id=department_id,
+            ):
+                trace.record_event(
+                    "task_started",
+                    status="running",
+                    data={"question_chars": len(user_query)},
+                )
+                try:
+                    # Wrap the whole run in one observe stage so ``total_ms`` is
+                    # written into the latency table alongside the per-stage
+                    # entries.
+                    with observe("total_ms"):
+                        result = self._graph.invoke(state)
+                except Exception as exc:  # noqa: BLE001 - re-raised after tracing
+                    trace.record_event(
+                        "task_failed",
+                        status="error",
+                        data={"error": type(exc).__name__},
+                    )
+                    raise
+                final = cast(AgentState, result)
+                trace.record_event(
+                    "task_finished",
+                    status=str(final.get("status") or ""),
+                    data={
+                        "route": str(final.get("route") or ""),
+                        "answer_chars": len(str(final.get("answer") or "")),
+                        "total_ms": (final.get("latency") or {}).get("total_ms"),
+                        "tool_calls": len(final.get("tool_calls") or []),
+                    },
+                )
+                return final
+        finally:
+            reset_model_task(model_token)
 
 
 __all__ = ["DigitalEmployee", "build_graph"]

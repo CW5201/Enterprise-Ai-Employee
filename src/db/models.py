@@ -480,17 +480,150 @@ class WorkflowEventRecord(Base):
     )
 
 
+class ModelCallRecord(Base):
+    """One persisted LLM call (Phase 5.2).
+
+    Written by the trace usage sink attached to ``UsageLedger``.  Only usage
+    metadata is stored — never the prompt or completion body.  ``cost_usd`` is
+    computed from the configured per-model prices; ``estimated_tokens`` marks
+    rows whose provider did not return a real ``usage`` object.
+    """
+
+    __tablename__ = "model_calls"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    seq: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=False), nullable=False, unique=True,
+    )
+    department_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("departments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    request_id: Mapped[str] = mapped_column(
+        String(128), nullable=False, default="", server_default=text("''"),
+        index=True,
+    )
+    task: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+    node: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    model: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=text("''"),
+    )
+    prompt_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0"),
+    )
+    completion_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0"),
+    )
+    total_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0"),
+    )
+    cost_usd: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0, server_default=text("0"),
+    )
+    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1"),
+    )
+    fallback_from: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    offline: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false"),
+    )
+    estimated_tokens: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+
+
+class ToolInvocationRecord(Base):
+    """One persisted tool invocation (Phase 5.2).
+
+    The audit route already keeps a redacted tool ledger; this table adds the
+    task-trace join keys (``request_id`` / ``task`` / ``department_id``) and a
+    stable ``audit_id`` link so a trace can show tools alongside model calls.
+    """
+
+    __tablename__ = "tool_invocations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    seq: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=False), nullable=False, unique=True,
+    )
+    department_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("departments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    request_id: Mapped[str] = mapped_column(
+        String(128), nullable=False, default="", server_default=text("''"),
+        index=True,
+    )
+    task: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    tool: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    duration_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    audit_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    evidence_ref: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+
+
+class TaskEventRecord(Base):
+    """Append-only task / node lifecycle event (Phase 5.2).
+
+    ``data`` is a small, redacted JSON object (status, route, latency, counts).
+    Raw prompts and answers are deliberately not stored here.
+    """
+
+    __tablename__ = "task_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    seq: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=False), nullable=False, unique=True,
+    )
+    department_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("departments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    request_id: Mapped[str] = mapped_column(
+        String(128), nullable=False, default="", server_default=text("''"),
+        index=True,
+    )
+    task: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    node: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    data: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default=text("'{}'"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+
+
 __all__ = [
     "AuditRecord",
     "AuthSessionRecord",
     "DepartmentRecord",
+    "ModelCallRecord",
     "PermissionRecord",
     "ReportRecord",
     "RolePermissionRecord",
     "RoleRecord",
     "SkillApprovalRecord",
     "SystemMetadata",
+    "TaskEventRecord",
     "TaskRecord",
+    "ToolInvocationRecord",
     "UserRecord",
     "UserRoleRecord",
     "WorkflowEventRecord",
