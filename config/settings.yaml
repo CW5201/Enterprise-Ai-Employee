@@ -314,6 +314,14 @@ sql_policy:
   max_set_operations: ${SQL_POLICY_MAX_SET_OPERATIONS:-10}
   allow_set_operations: ${SQL_POLICY_ALLOW_SET_OPERATIONS:-true}
 
+# --- Prompt-injection defence (Phase 6.2) ----------------------------------
+# Wraps tool output (SQL / RAG / KG) in untrusted boundaries and appends the
+# instruction hierarchy to system prompts.  Disable only for debugging.
+prompt_safety:
+  enabled: ${PROMPT_SAFETY_ENABLED:-true}
+  detect_injection: ${PROMPT_SAFETY_DETECT_INJECTION:-true}
+  max_untrusted_chars: ${PROMPT_SAFETY_MAX_UNTRUSTED_CHARS:-0}
+
 # --- Verification ----------------------------------------------------------
 # Phase 4 Claim-Evidence Verification.  Thresholds are read by
 # src/core/claim_verifier.py (VerificationConfig.from_section); business

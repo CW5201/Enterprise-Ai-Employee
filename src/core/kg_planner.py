@@ -41,6 +41,7 @@ from pydantic import BaseModel, Field
 
 from src.core.exceptions import LLMError
 from src.core.llm_client import LLMClient
+from src.core.prompt_safety import harden_system_prompt, wrap_user_input
 from src.tools.kg_tool import KGTool
 
 logger = logging.getLogger("eae.kg_planner")
@@ -751,11 +752,12 @@ class KGQueryPlanner:
             for entry in self._catalog.values()
         ]
         user = (
-            "可用模板目录:\n" + "\n".join(catalog_lines) + f"\n\n用户问题: {query}"
+            "可用模板目录:\n" + "\n".join(catalog_lines)
+            + f"\n\n用户问题:\n{wrap_user_input(query, label='QUESTION')}"
         )
         try:
             proposal = self._llm.generate_structured(
-                _SYSTEM_PROMPT, user, KGPlanProposal,
+                harden_system_prompt(_SYSTEM_PROMPT), user, KGPlanProposal,
             )
         except LLMError as exc:
             logger.info("kg planner LLM failed: %s", exc.message)

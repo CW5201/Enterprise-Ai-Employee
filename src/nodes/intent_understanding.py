@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, field_validator
 from src.core.exceptions import LLMError
 from src.core.llm_client import LLMClient
 from src.core.observability import observe
+from src.core.prompt_safety import harden_system_prompt, wrap_user_input
 from src.core.state import AgentState, ErrorRecord
 
 # ---------------------------------------------------------------------------
@@ -240,8 +241,8 @@ _SYSTEM_PROMPT = """你是企业 AI 数字员工的意图理解模块。
 
 def _llm_classify(query: str, llm: LLMClient) -> IntentResult:
     return llm.generate_structured(
-        _SYSTEM_PROMPT,
-        f"用户问题: {query}",
+        harden_system_prompt(_SYSTEM_PROMPT),
+        f"用户问题:\n{wrap_user_input(query, label='QUESTION')}",
         IntentResult,
     )
 

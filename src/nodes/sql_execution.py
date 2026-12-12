@@ -29,6 +29,11 @@ from pydantic import BaseModel, Field
 from src.core.exceptions import LLMError, SQLExecutionError, SQLGuardError
 from src.core.llm_client import LLMClient
 from src.core.observability import observe
+from src.core.prompt_safety import (
+    harden_system_prompt,
+    neutralize_control_tokens,
+    wrap_user_input,
+)
 from src.core.sql_executor import SQLExecutor, default_database_path
 from src.core.state import AgentState, ErrorRecord, EvidenceItem, SQLResultPayload, ToolCallRecord
 
@@ -116,8 +121,21 @@ class SQLExecutionNode:
 
         # 1. Build the prompt context (schema + dictionary + few-shots)
         context = _build_context(self._schemas_dir)
-        system = _SYSTEM_PROMPT.format(schema=context["schema"], dictionary=context["dictionary"], fewshots=context["fewshots"])
-        user = _USER_TEMPLATE.format(question=question, intent=intent, entities=json.dumps(state.get("entities") or [], ensure_ascii=False))
+        system = harden_system_prompt(
+            _SYSTEM_PROMPT.format(
+                schema=context["schema"],
+                dictionary=context["dictionary"],
+                fewshots=context["fewshots"],
+            )
+        )
+        entities = neutralize_control_tokens(
+            json.dumps(state.get("entities") or [], ensure_ascii=False)
+        )
+        user = _USER_TEMPLATE.format(
+            question=wrap_user_input(question, label="QUESTION"),
+            intent=intent,
+            entities=entities,
+        )
 
         # 2. LLM generates SQL (validated by Pydantic)
         sql = ""

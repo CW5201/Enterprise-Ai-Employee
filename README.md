@@ -793,6 +793,27 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   通过，`alembic check` 无漂移。
 - 详见 [`docs/upgrade/PHASE6_1_REPORT.md`](docs/upgrade/PHASE6_1_REPORT.md)。
 
+### Phase 6.2（升级方案）Prompt Injection 防护
+
+把 prompt 的信任层级显式化，工具输出不再能与系统规则混为一谈：
+
+- 三级信任模型：system（应用，最高）> user（任务）> tool data（不可信）。
+- 新增 `src/core/prompt_safety.py`：工具输出（SQL / KG / RAG / 模型答案 /
+  证据）包进不可伪造的 `<<<EAE_UNTRUSTED_DATA:LABEL>>> … >>>` 边界，
+  用户任务包进 `<<<EAE_USER_INPUT:LABEL>>>`；内容中的 `<<<` / `>>>`
+  被转义，无法提前闭合边界。
+- 中和 ChatML / Llama 控制标记、行首角色标签与 NUL 字符；系统提示幂等
+  追加 `[EAE_PROMPT_SAFETY_V1]` 指令层级段落。
+- 9 类注入启发式检测仅记录 warning、不阻断业务，避免合法文档中的
+  「审批 / 删除」等词被误杀；真正的防线是边界 + 下游 SQL / 工具 / 审批策略。
+- 接入 7 个 LLM 调用点：答案生成、claim 抽取、意图识别、Text-to-SQL、
+  任务路由、KG 规划、语义核验。
+- `config/settings.yaml` / `.env.example` 新增 `prompt_safety`；
+  默认启用，`PROMPT_SAFETY_ENABLED=false` 可完整回退旧 prompt。
+- 新增 34 条单测；全量 982 条单测通过，69 条真实 PostgreSQL 集成通过，
+  `alembic check` 无漂移。
+- 详见 [`docs/upgrade/PHASE6_2_REPORT.md`](docs/upgrade/PHASE6_2_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |

@@ -22,6 +22,11 @@ from typing import Any
 from src.core.exceptions import LLMError
 from src.core.llm_client import LLMClient
 from src.core.observability import observe
+from src.core.prompt_safety import (
+    harden_system_prompt,
+    wrap_untrusted,
+    wrap_user_input,
+)
 from src.core.state import AgentState, ErrorRecord, RetrievedChunk
 
 
@@ -51,12 +56,16 @@ class AnswerGenerationNode:
                 "status": "completed_no_evidence",
             }
 
-        system = _SYSTEM_PROMPT
+        system = harden_system_prompt(_SYSTEM_PROMPT)
         user = (
-            f"用户问题: {question}\n意图: {intent}\n路由: {route}\n\n"
-            f"== 数据查询结果 (SQL) ==\n{_render_sql_block(sql_result)}\n\n"
-            f"== 知识图谱查询结果 (KG) ==\n{_render_kg_block(kg_result)}\n\n"
-            f"== 知识库检索结果 (RAG, 只能引用这些内容) ==\n{_render_rag_block(retrieved)}\n\n"
+            f"用户问题:\n{wrap_user_input(question, label='QUESTION')}\n"
+            f"意图: {intent}\n路由: {route}\n\n"
+            f"== 数据查询结果 (SQL) ==\n"
+            f"{wrap_untrusted(_render_sql_block(sql_result), label='SQL')}\n\n"
+            f"== 知识图谱查询结果 (KG) ==\n"
+            f"{wrap_untrusted(_render_kg_block(kg_result), label='KG')}\n\n"
+            f"== 知识库检索结果 (RAG, 只能引用这些内容) ==\n"
+            f"{wrap_untrusted(_render_rag_block(retrieved), label='RAG')}\n\n"
             "请按系统要求作答。"
         )
         try:

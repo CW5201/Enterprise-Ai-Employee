@@ -731,6 +731,32 @@ class SQLPolicySettings:
 
 
 @dataclass
+class PromptSafetySettings:
+    """Prompt-injection defence settings (Phase 6.2).
+
+    Enabled by default.  The helper wraps tool output in untrusted boundaries
+    and appends the instruction hierarchy to system prompts.  Setting
+    ``enabled=false`` restores the pre-6.2 prompt shape exactly.
+    """
+
+    enabled: bool = True
+    detect_injection: bool = True
+    max_untrusted_chars: int = 0
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> PromptSafetySettings:
+        return cls(
+            enabled=_as_bool(d.get("enabled"), cls.enabled),
+            detect_injection=_as_bool(
+                d.get("detect_injection"), cls.detect_injection,
+            ),
+            max_untrusted_chars=int(
+                d.get("max_untrusted_chars", cls.max_untrusted_chars) or 0
+            ),
+        )
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -751,6 +777,9 @@ class Settings:
     workflows: WorkflowSettings = field(default_factory=WorkflowSettings)
     trace: TraceSettings = field(default_factory=TraceSettings)
     sql_policy: SQLPolicySettings = field(default_factory=SQLPolicySettings)
+    prompt_safety: PromptSafetySettings = field(
+        default_factory=PromptSafetySettings
+    )
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -796,6 +825,9 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         trace=TraceSettings.from_dict(_section(settings_raw, "trace")),
         sql_policy=SQLPolicySettings.from_dict(
             _section(settings_raw, "sql_policy"),
+        ),
+        prompt_safety=PromptSafetySettings.from_dict(
+            _section(settings_raw, "prompt_safety"),
         ),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),

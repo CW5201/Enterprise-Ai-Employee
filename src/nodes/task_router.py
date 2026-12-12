@@ -47,6 +47,7 @@ from src.core.exceptions import LLMError
 from src.core.kg_planner import KGPlan, KGPlanningResult, KGQueryPlanner
 from src.core.llm_client import LLMClient
 from src.core.observability import observe
+from src.core.prompt_safety import harden_system_prompt, wrap_user_input
 from src.core.routing_rules import RoutingPolicy, generate_candidates
 from src.core.routing_rules import decide as _decide_rule
 from src.core.routing_types import ExecutionStep, RoutingDecision, TaskProfile
@@ -268,8 +269,11 @@ class TaskRouterNode:
 
         try:
             proposal: TaskProfileProposal = self._llm.generate_structured(
-                _TASK_PROFILE_SYSTEM,
-                f"用户任务: {query}\n已识别意图: {intent or 'unknown'}",
+                harden_system_prompt(_TASK_PROFILE_SYSTEM),
+                (
+                    f"用户任务:\n{wrap_user_input(query, label='TASK')}\n"
+                    f"已识别意图: {intent or 'unknown'}"
+                ),
                 TaskProfileProposal,
             )
             return proposal.to_task_profile(task_id)
