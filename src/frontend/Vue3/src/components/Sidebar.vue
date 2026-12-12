@@ -57,6 +57,10 @@
         <el-icon><Share /></el-icon>
         <span>工作流设计</span>
       </el-menu-item>
+      <el-menu-item index="/trace">
+        <el-icon><TrendCharts /></el-icon>
+        <span>Agent Trace</span>
+      </el-menu-item>
       <el-menu-item index="/evaluation">
         <el-icon><Trophy /></el-icon>
         <span>实验评测</span>
@@ -85,6 +89,7 @@ import {
   Setting,
   Share,
   Tools,
+  TrendCharts,
   Trophy,
 } from '@element-plus/icons-vue'
 import { useLayoutStore } from '@/stores/layout'

@@ -762,6 +762,20 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   `alembic check` 无漂移。
 - 详见 [`docs/upgrade/PHASE5_2_REPORT.md`](docs/upgrade/PHASE5_2_REPORT.md)。
 
+### Phase 5.3（升级方案）前端 Agent Trace / 成本界面
+
+把 Trace API 接入 Vue3 工作台：
+
+- 新增 `/trace` 页面：输入 `request_id` 查看节点瀑布、模型调用、工具调用、
+  任务事件与 token / 成本聚合；支持刷新与 URL 参数直达。
+- 「AI 任务」结果面板新增「查看 Trace」，携带本次运行的 `request_id` 跳转。
+- 侧边栏新增「Agent Trace」入口；页面复用既有 Element Plus 组件，
+  瀑布图使用原生 DOM，不新增依赖。
+- Trace 关闭时显示「未启用」提示；无记录、请求失败均有明确空态 / 错误态。
+- 新增 14 条前端单测；`type-check` / `test`（51 条）/ `build` / `eslint`
+  全部通过。
+- 详见 [`docs/upgrade/PHASE5_3_REPORT.md`](docs/upgrade/PHASE5_3_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |

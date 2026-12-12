@@ -422,6 +422,69 @@ export interface WorkflowStreamFrame {
   run_id?: string
 }
 
+// --- Agent Trace / cost aggregation (Phase 5.2 / 5.3) ---
+
+export interface TraceModelCall {
+  id: string
+  request_id: string
+  task?: string | null
+  node?: string | null
+  model: string
+  provider: string
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  cost_usd: number
+  latency_ms?: number | null
+  attempts: number
+  fallback_from?: string | null
+  offline: boolean
+  estimated_tokens: boolean
+  created_at: string
+}
+
+export interface TraceToolInvocation {
+  id: string
+  request_id: string
+  task?: string | null
+  tool: string
+  ok: boolean
+  error?: string | null
+  duration_ms?: number | null
+  audit_id?: string | null
+  evidence_ref?: string | null
+  created_at: string
+}
+
+export interface TraceTaskEvent {
+  id: string
+  request_id: string
+  task?: string | null
+  type: string
+  node?: string | null
+  status?: string | null
+  data: Record<string, unknown>
+  created_at: string
+}
+
+export interface TraceCostSummary {
+  calls: number
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  cost_usd: number
+  by_model: Record<string, { calls?: number; total_tokens?: number; cost_usd?: number }>
+}
+
+export interface TaskTrace {
+  request_id: string
+  enabled: boolean
+  events: TraceTaskEvent[]
+  model_calls: TraceModelCall[]
+  tool_invocations: TraceToolInvocation[]
+  costs: TraceCostSummary
+}
+
 // --- Graph ---
 export interface GraphEntity {
   id: string

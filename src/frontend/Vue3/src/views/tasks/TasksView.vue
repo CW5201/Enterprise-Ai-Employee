@@ -69,6 +69,7 @@
               {{ statusLabel(result.status) }}
             </el-tag>
             <template v-if="result">
+              <el-button size="small" text @click="openTrace()">查看 Trace</el-button>
               <el-button size="small" text @click="exportResult('md')">导出 Markdown</el-button>
               <el-button size="small" text @click="exportResult('json')">导出 JSON</el-button>
             </template>
@@ -130,6 +131,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { postChat } from '@/api/chat'
 import { streamChat } from '@/api/stream'
 import { listTasks } from '@/api/tasks'
@@ -159,6 +161,7 @@ const historyError = ref('')
 // The task behind the result currently on screen, used as the subject line
 // when the result is exported.
 const lastQuestion = ref('')
+const router = useRouter()
 
 const abortRef = ref<AbortController | null>(null)
 
@@ -534,6 +537,15 @@ async function runStream(q?: string) {
 
 function fmtMs(ms?: number): string {
   return ms == null ? '—' : `${(ms / 1000).toFixed(2)} s`
+}
+
+/**
+ * Open the Agent Trace page for the run currently on screen.
+ */
+function openTrace() {
+  const id = result.value?.request_id
+  if (!id) return
+  void router.push({ name: 'trace', query: { request_id: id } })
 }
 
 /**

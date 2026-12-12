@@ -12,6 +12,7 @@ import SettingsView from '@/views/settings/SettingsView.vue'
 import ToolsView from '@/views/tools/ToolsView.vue'
 import SkillsView from '@/views/skills/SkillsView.vue'
 import ApprovalsView from '@/views/approvals/ApprovalsView.vue'
+import TraceView from '@/views/trace/TraceView.vue'
 import WorkflowsView from '@/views/workflows/WorkflowsView.vue'
 import WorkflowDesignerView from '@/views/workflows/WorkflowDesignerView.vue'
 
@@ -88,6 +89,12 @@ const router = createRouter({
           name: 'workflow-designer',
           component: WorkflowDesignerView,
           meta: { title: '工作流设计' },
+        },
+        {
+          path: 'trace',
+          name: 'trace',
+          component: TraceView,
+          meta: { title: 'Agent Trace' },
         },
         {
           path: 'evaluation',
