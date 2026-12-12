@@ -64,6 +64,9 @@ markdown==3.10.2               # optional HTML report rendering (src/evaluation)
 # --- Config ----------------------------------------------------------------
 PyYAML==6.0.3
 
+# --- SQL AST policy (Phase 6.1) ---------------------------------------------
+sqlglot==30.40.0
+
 # --- Skill Center schema validation (Phase 3.1) -----------------------------
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1

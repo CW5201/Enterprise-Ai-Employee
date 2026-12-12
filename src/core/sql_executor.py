@@ -46,6 +46,7 @@ from typing import Any
 import duckdb
 
 from src.core.exceptions import SQLExecutionError, SQLGuardError
+from src.core.sql_policy import enforce_sql_policy
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -175,7 +176,11 @@ def guard_sql(sql: str) -> str:
             "Statement contains forbidden table function(s)",
             details={"functions": file_funcs},
         )
-    return stripped
+    # Phase 6.1: defence in depth with a real parser.  The regex checks above
+    # are intentionally cheap; the AST policy catches things the regex cannot
+    # see (cross-database references, DML nested under WITH, query budgets,
+    # optional table / column whitelists).
+    return enforce_sql_policy(stripped)
 
 
 @dataclass

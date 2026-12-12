@@ -298,6 +298,22 @@ trace:
   store: ${TRACE_STORE:-memory}
   max_records: ${TRACE_MAX_RECORDS:-5000}
 
+# --- SQL AST policy / query budgets (Phase 6.1) ----------------------------
+# Defence in depth on top of the regex guard in src/core/sql_executor.py.
+# Empty allowed_tables / allowed_columns mean "no whitelist" (old behaviour).
+# Set e.g. SQL_POLICY_ALLOWED_TABLES=Sales_Orders,Sales_OrderLines to enforce
+# a table whitelist.  Numeric 0 disables the corresponding budget.
+sql_policy:
+  enabled: ${SQL_POLICY_ENABLED:-true}
+  allowed_tables: ${SQL_POLICY_ALLOWED_TABLES:-}
+  allowed_columns: ${SQL_POLICY_ALLOWED_COLUMNS:-}
+  denied_tables: ${SQL_POLICY_DENIED_TABLES:-sqlite_master}
+  max_joins: ${SQL_POLICY_MAX_JOINS:-12}
+  max_projections: ${SQL_POLICY_MAX_PROJECTIONS:-100}
+  max_length: ${SQL_POLICY_MAX_LENGTH:-20000}
+  max_set_operations: ${SQL_POLICY_MAX_SET_OPERATIONS:-10}
+  allow_set_operations: ${SQL_POLICY_ALLOW_SET_OPERATIONS:-true}
+
 # --- Verification ----------------------------------------------------------
 # Phase 4 Claim-Evidence Verification.  Thresholds are read by
 # src/core/claim_verifier.py (VerificationConfig.from_section); business

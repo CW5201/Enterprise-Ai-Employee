@@ -45,6 +45,26 @@ def _as_bool(value: Any, default: bool = False) -> bool:
     return default
 
 
+def _as_list(value: Any, *, lower: bool = False) -> tuple[str, ...]:
+    """Parse a YAML list or a comma-separated env string into a tuple.
+
+    Empty entries are dropped.  Used by the Phase 6.1 SQL policy whitelists,
+    where ``${SQL_POLICY_ALLOWED_TABLES:-}`` arrives as an empty string.
+    """
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        items = [item.strip() for item in value.split(",")]
+    elif isinstance(value, (list, tuple, set)):
+        items = [str(item).strip() for item in value]
+    else:
+        items = [str(value).strip()]
+    if lower:
+        items = [item.lower() for item in items]
+    return tuple(item for item in items if item)
+
+
+
 def _parse_tool_overrides(value: Any) -> dict[str, dict[str, Any]]:
     """Normalise ``mcp.servers[].tool_overrides`` (Phase 2.3).
 
@@ -668,6 +688,49 @@ class TraceSettings:
 
 
 @dataclass
+class SQLPolicySettings:
+    """SQL AST policy settings (Phase 6.1).
+
+    Enabled by default: the regex guard in ``sql_executor`` stays as the first
+    line of defence, and the policy adds a real parser on top.  Empty
+    ``allowed_tables`` / ``allowed_columns`` mean "no whitelist", preserving the
+    existing behaviour; ``0`` disables a numeric budget.
+    """
+
+    enabled: bool = True
+    allowed_tables: tuple[str, ...] = ()
+    allowed_columns: tuple[str, ...] = ()
+    denied_tables: tuple[str, ...] = ("sqlite_master",)
+    max_joins: int = 12
+    max_projections: int = 100
+    max_length: int = 20000
+    max_set_operations: int = 10
+    allow_set_operations: bool = True
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> SQLPolicySettings:
+        return cls(
+            enabled=_as_bool(d.get("enabled"), cls.enabled),
+            allowed_tables=_as_list(d.get("allowed_tables"), lower=True),
+            allowed_columns=_as_list(d.get("allowed_columns"), lower=True),
+            denied_tables=_as_list(
+                d.get("denied_tables", cls.denied_tables), lower=True,
+            ),
+            max_joins=int(d.get("max_joins", cls.max_joins) or 0),
+            max_projections=int(
+                d.get("max_projections", cls.max_projections) or 0
+            ),
+            max_length=int(d.get("max_length", cls.max_length) or 0),
+            max_set_operations=int(
+                d.get("max_set_operations", cls.max_set_operations) or 0
+            ),
+            allow_set_operations=_as_bool(
+                d.get("allow_set_operations"), cls.allow_set_operations,
+            ),
+        )
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -687,6 +750,7 @@ class Settings:
     skills: SkillSettings = field(default_factory=SkillSettings)
     workflows: WorkflowSettings = field(default_factory=WorkflowSettings)
     trace: TraceSettings = field(default_factory=TraceSettings)
+    sql_policy: SQLPolicySettings = field(default_factory=SQLPolicySettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -730,6 +794,9 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         skills=SkillSettings.from_dict(_section(settings_raw, "skills")),
         workflows=WorkflowSettings.from_dict(_section(settings_raw, "workflows")),
         trace=TraceSettings.from_dict(_section(settings_raw, "trace")),
+        sql_policy=SQLPolicySettings.from_dict(
+            _section(settings_raw, "sql_policy"),
+        ),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),
         raw=settings_raw,

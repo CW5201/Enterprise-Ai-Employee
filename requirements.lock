@@ -106,6 +106,9 @@ mdurl==0.1.2
 pygments==2.20.0
 PyYAML==6.0.3
 
+# SQL AST policy (Phase 6.1)
+sqlglot==30.40.0
+
 # Skill Center schema validation (Phase 3.1)
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1

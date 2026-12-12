@@ -776,6 +776,23 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   全部通过。
 - 详见 [`docs/upgrade/PHASE5_3_REPORT.md`](docs/upgrade/PHASE5_3_REPORT.md)。
 
+### Phase 6.1（升级方案）SQL AST 策略与查询预算
+
+在既有正则 guard 之上增加真实的 SQL 解析防线：
+
+- 新增 `src/core/sql_policy.py`：`sqlglot` AST 校验，拒绝多语句、
+  DML/DDL、`SET` / `PRAGMA` / `COPY` / `ATTACH`、跨库引用、文件与系统函数。
+- 支持可选表 / 列白名单（大小写不敏感、识别 CTE），以及 SQL 长度、
+  JOIN 数、投影数、集合操作数预算；默认启用但不配置白名单，
+  既有合法分析 SQL 行为不变。
+- `guard_sql` 保留正则检查并追加 AST 策略，形成双层防御；拒绝仍以
+  `SQLGuardError` 返回结构化 `details`，由既有节点记录到 `state.errors`。
+- `config/settings.yaml` / `.env.example` 新增 `sql_policy` 配置；
+  `SQL_POLICY_ENABLED=false` 可回到仅正则的旧行为。
+- 新增 41 条策略单测；全量 948 条单测通过，69 条真实 PostgreSQL 集成
+  通过，`alembic check` 无漂移。
+- 详见 [`docs/upgrade/PHASE6_1_REPORT.md`](docs/upgrade/PHASE6_1_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |
