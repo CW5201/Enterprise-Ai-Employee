@@ -27,6 +27,12 @@ from pydantic import BaseModel
 from src.api.redaction import to_plain
 from src.auth.dependencies import CurrentUser, require_permission
 from src.auth.scope import DataScope
+from src.core.audit_chain import (
+    GENESIS_PREV_HASH,
+    AuditChainVerification,
+    link_record,
+    verify_chain,
+)
 from src.core.pii_redaction import redact_text, redact_value
 
 logger = logging.getLogger("eae.api.audit")
@@ -57,6 +63,19 @@ class AuditDetail(AuditOut):
     input: dict[str, Any] = {}
 
 
+class AuditChainOut(BaseModel):
+    """Result of verifying the ledger hash chain (Phase 6.4)."""
+
+    ok: bool
+    count: int
+    chained: int
+    legacy: int
+    head: str | None = None
+    anchored: bool = False
+    broken_at: str | None = None
+    reason: str | None = None
+
+
 def _now_iso() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -73,13 +92,24 @@ def _evict_oldest() -> None:
         _audit_logs.pop(oldest["id"], None)
 
 
+def _chain_head() -> str:
+    """Hash of the newest retained row (genesis when the ledger is empty)."""
+    if not _audit_logs:
+        return GENESIS_PREV_HASH
+    last = max(_audit_logs.values(), key=lambda r: r["seq"])
+    return last.get("record_hash") or GENESIS_PREV_HASH
+
+
+_CHAIN_FIELDS = ("prev_hash", "record_hash")
+
+
 def _summary(record: dict[str, Any]) -> dict[str, Any]:
     """Strip internal fields from a stored record (and mask PII)."""
     return redact_value(
         {
             k: v
             for k, v in record.items()
-            if k not in ("input", "seq", "department_id")
+            if k not in ("input", "seq", "department_id", *_CHAIN_FIELDS)
         }
     )
 
@@ -87,7 +117,11 @@ def _summary(record: dict[str, Any]) -> dict[str, Any]:
 def _detail(record: dict[str, Any]) -> dict[str, Any]:
     """Full record for the detail endpoint (drops internal keys, masks PII)."""
     return redact_value(
-        {k: v for k, v in record.items() if k not in ("seq", "department_id")}
+        {
+            k: v
+            for k, v in record.items()
+            if k not in ("seq", "department_id", *_CHAIN_FIELDS)
+        }
     )
 
 
@@ -184,8 +218,15 @@ def record_tool_calls(
     )
     if not rows:
         return 0
+    # Phase 6.4: append in sequence order and link each row to the previous
+    # digest so a later edit/deletion is detectable.
+    chain_prev = _chain_head()
     for row in rows:
         row["seq"] = _next_seq()
+        prev_hash, record_hash = link_record(chain_prev, row)
+        row["prev_hash"] = prev_hash
+        row["record_hash"] = record_hash
+        chain_prev = record_hash
         _audit_logs[row["id"]] = row
     _evict_oldest()
     _mirror_audit(rows)
@@ -270,6 +311,42 @@ def list_audit(
     return [_to_out(r) for r in window]
 
 
+def verify_audit_chain() -> AuditChainVerification:
+    """Verify the configured ledger (PostgreSQL if present, else memory)."""
+    repo = _audit_repository()
+    if repo is not None:
+        try:
+            return verify_chain(repo.chain_records())
+        except Exception:  # noqa: BLE001 - degrade to memory, never 500
+            logger.warning(
+                "audit chain could not be read from PostgreSQL; "
+                "verifying the in-memory ledger instead",
+                exc_info=True,
+            )
+    records = sorted(_audit_logs.values(), key=lambda r: r["seq"])
+    return verify_chain(records)
+
+
+@router.get(
+    "/audit/verify",
+    response_model=AuditChainOut,
+    dependencies=[Depends(require_permission("audit:read"))],
+)
+def verify_chain_endpoint() -> AuditChainOut:
+    """Verify the ledger hash chain and report the first broken link."""
+    result = verify_audit_chain()
+    return AuditChainOut(
+        ok=result.ok,
+        count=result.count,
+        chained=result.chained,
+        legacy=result.legacy,
+        head=result.head,
+        anchored=result.anchored,
+        broken_at=result.broken_at,
+        reason=result.reason,
+    )
+
+
 @router.get(
     "/audit/{audit_pk}",
     response_model=AuditDetail,
@@ -303,4 +380,4 @@ def get_audit(audit_pk: str, user: CurrentUser = None) -> AuditDetail:
     return AuditDetail(**_detail(record))
 
 
-__all__ = ["router", "record_tool_calls"]
+__all__ = ["router", "record_tool_calls", "verify_audit_chain"]

@@ -6,6 +6,10 @@ and fall back to the process-local store on failure.
 
 Records are stored as plain ``dict`` values so the API response models keep
 their existing shape and Phase 1.4 introduces no response-contract change.
+
+Phase 6.4 appends every new row to a SHA-256 hash chain (``prev_hash`` /
+``record_hash``, see :mod:`src.core.audit_chain`).  The digest is computed over
+the *persisted* projection, so verification reads exactly what the API serves.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from typing import Any, Protocol
 
 from sqlalchemy import delete, func, select
 
+from src.core.audit_chain import GENESIS_PREV_HASH, link_record
 from src.db.database import Database, get_database
 from src.db.models import AuditRecord
 from src.db.repositories.task_repository import format_timestamp, parse_timestamp
@@ -28,6 +33,8 @@ class AuditRepository(Protocol):
     def add_many(self, records: list[dict[str, Any]]) -> None: ...
 
     def get(self, audit_pk: str) -> dict[str, Any] | None: ...
+
+    def chain_records(self) -> list[dict[str, Any]]: ...
 
     def list(
         self,
@@ -116,16 +123,58 @@ class PostgresAuditRepository:
             "created_at": parse_timestamp(str(record["created_at"])),
         }
 
+    def _chain_record(self, record_id: str, values: dict[str, Any]) -> dict[str, Any]:
+        """Project persisted ``values`` back into the hashed record shape."""
+        return {
+            "id": record_id,
+            "department_id": values.get("department_id"),
+            "request_id": values.get("request_id", ""),
+            "question": values.get("question", ""),
+            "tool": values.get("tool", ""),
+            "ok": values.get("ok", False),
+            "error": values.get("error"),
+            "evidence_ref": values.get("evidence_ref"),
+            "duration_ms": values.get("duration_ms"),
+            "audit_id": values.get("audit_id"),
+            "input": json.loads(values.get("input") or "{}"),
+            "created_at": format_timestamp(values["created_at"]),
+        }
+
+    def _head_hash(self, session: Any) -> str:
+        last = session.scalar(
+            select(AuditRecord.record_hash)
+            .where(AuditRecord.record_hash.is_not(None))
+            .order_by(AuditRecord.seq.desc())
+            .limit(1)
+        )
+        return last or GENESIS_PREV_HASH
+
     def add_many(self, records: list[dict[str, Any]]) -> None:
         if not records:
             return
         with self.database.session_scope() as session:
+            # Chain new rows onto the newest hashed row.  Legacy rows (no hash)
+            # keep their empty link; the verifier reports them separately.
+            chain_prev = self._head_hash(session)
             for record in records:
                 values = self._values(record)
                 row = session.get(AuditRecord, str(record["id"]))
                 if row is None:
-                    session.add(AuditRecord(id=str(record["id"]), **values))
+                    prev_hash, record_hash = link_record(
+                        chain_prev, self._chain_record(str(record["id"]), values),
+                    )
+                    session.add(
+                        AuditRecord(
+                            id=str(record["id"]),
+                            prev_hash=prev_hash,
+                            record_hash=record_hash,
+                            **values,
+                        )
+                    )
+                    chain_prev = record_hash
                 else:
+                    # Audit rows are immutable in practice; keep the original
+                    # chain link so later rows stay verifiable.
                     for key, value in values.items():
                         setattr(row, key, value)
 
@@ -133,6 +182,20 @@ class PostgresAuditRepository:
         with self.database.session_scope() as session:
             row = session.get(AuditRecord, audit_pk)
             return self._to_record(row) if row is not None else None
+
+    def chain_records(self) -> list[dict[str, Any]]:
+        """Every ledger row oldest-first, including the chain columns."""
+        with self.database.session_scope() as session:
+            rows = session.scalars(
+                select(AuditRecord).order_by(AuditRecord.seq.asc())
+            ).all()
+            records: list[dict[str, Any]] = []
+            for row in rows:
+                record = self._to_record(row)
+                record["prev_hash"] = row.prev_hash
+                record["record_hash"] = row.record_hash
+                records.append(record)
+            return records
 
     def list(
         self,

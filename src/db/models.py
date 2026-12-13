@@ -173,6 +173,10 @@ class AuditRecord(Base):
     input: Mapped[str] = mapped_column(
         Text, nullable=False, default="{}", server_default=text("'{}'"),
     )
+    # Phase 6.4: tamper-evident chain.  ``None`` marks a row written before
+    # the feature existed (legacy) so verification can skip it honestly.
+    prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    record_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False,
     )

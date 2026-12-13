@@ -430,7 +430,7 @@ AUDIT_STORE_BACKEND=postgres
 - `GET /api/tasks` / `GET /api/reports` 支持可选 `limit` / `offset` / 过滤参数与
   `X-Total-Count` 响应头；不传参数时行为与旧版一致。
 - `GET /api/audit` 提供工具调用审计账本（只读）；审计记录与 Task / Report 一样
-  可跨重启保留。
+  可跨重启保留。`GET /api/audit/verify` 返回哈希链校验结果（Phase 6.4）。
 - 数据库不可用时读取自动回退内存，写入失败只记录日志，不会让已成功的任务失败。
 
 ### Phase 1 Auth / RBAC（可选）
@@ -832,6 +832,26 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
 - 新增 28 条单测；全量 1010 条单测通过，69 条真实 PostgreSQL 集成通过，
   `alembic check` 无漂移。
 - 详见 [`docs/upgrade/PHASE6_3_REPORT.md`](docs/upgrade/PHASE6_3_REPORT.md)。
+
+### Phase 6.4（升级方案）限流 / 审计哈希链 / 加密配置引用
+
+在不改变既有 API 契约的前提下补齐三项安全能力：
+
+- **API 限流**：新增 `src/api/rate_limit.py`，进程内令牌桶，按 Bearer
+  token（哈希）或客户端 IP 计数；超限返回 `429` + `Retry-After` /
+  `X-RateLimit-*`。为避免改变旧行为默认关闭，`RATE_LIMIT_ENABLED=true`
+  启用，`/health`、`/docs`、`/api/auth` 默认豁免。
+- **审计哈希链**：`audit_logs` 新增 `prev_hash` / `record_hash`（迁移
+  `0010`），每行对持久化字段做规范化 JSON 后 SHA-256 链接前一行；
+  `GET /api/audit/verify` 返回 `ok` / `broken_at`，篡改或断链可定位。
+  升级前的旧行标记为 `legacy`，不重写历史。
+- **敏感配置加密引用**：新增 `src/core/secret_refs.py`，配置支持
+  `secret://env/NAME`、`secret://file/PATH` 与 `enc://<token>`
+  （Fernet，`EAE_CONFIG_KEY` / `EAE_CONFIG_KEY_FILE`）。引用缺失直接
+  `ConfigError`，不再静默变成空字符串；既有 `${VAR}` 行为不变。
+- 新增 53 条单测；全量 1063 条单测通过，73 条真实 PostgreSQL 集成通过，
+  `alembic check` 无漂移，`0010` 降级 / 升级已验证。
+- 详见 [`docs/upgrade/PHASE6_4_REPORT.md`](docs/upgrade/PHASE6_4_REPORT.md)。
 
 ## 15. Roadmap
 

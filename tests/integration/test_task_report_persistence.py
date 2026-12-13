@@ -26,6 +26,7 @@ from alembic.config import Config
 from fastapi import Response
 from sqlalchemy import inspect, text
 
+from src.core.audit_chain import verify_chain
 from src.core.config_loader import DatabaseSettings, get_settings
 from src.db.config import build_database_url
 from src.db.database import Database, reset_database
@@ -275,6 +276,63 @@ class TestAuditRepository:
 
 
 @pytest.mark.integration
+class TestAuditHashChain:
+    def test_rows_are_chained_and_verifiable(self, migrated: Database) -> None:
+        repo = PostgresAuditRepository(migrated)
+        repo.add_many([_audit_record(f"c{i}", seq_offset=i) for i in range(3)])
+
+        records = repo.chain_records()
+        assert [r["id"] for r in records] == ["c0", "c1", "c2"]
+        assert records[0]["prev_hash"] == "0" * 64
+        assert records[1]["prev_hash"] == records[0]["record_hash"]
+        assert records[2]["prev_hash"] == records[1]["record_hash"]
+
+        result = verify_chain(records)
+        assert result.ok is True
+        assert result.chained == 3
+        assert result.anchored is True
+        assert result.head == records[-1]["record_hash"]
+
+    def test_sql_tampering_is_detected(self, migrated: Database) -> None:
+        repo = PostgresAuditRepository(migrated)
+        repo.add_many([_audit_record(f"d{i}", seq_offset=i) for i in range(3)])
+
+        with migrated.engine.begin() as connection:
+            connection.execute(
+                text("UPDATE audit_logs SET question = 'rewritten' WHERE id = 'd1'")
+            )
+
+        result = verify_chain(repo.chain_records())
+        assert result.ok is False
+        assert result.broken_at == "d1"
+        assert result.reason == "record content does not match record_hash"
+
+    def test_pruning_only_removes_the_anchor(self, migrated: Database) -> None:
+        repo = PostgresAuditRepository(migrated)
+        repo.add_many([_audit_record(f"e{i}", seq_offset=i) for i in range(4)])
+        repo.prune(2)
+
+        result = verify_chain(repo.chain_records())
+        assert result.ok is True
+        assert result.chained == 2
+        assert result.anchored is False
+
+    def test_verify_endpoint_reads_the_postgres_chain(
+        self, migrated: Database, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from src.api.routes import audit as audit_route
+
+        monkeypatch.setenv("AUDIT_STORE_BACKEND", "postgres")
+        repo = PostgresAuditRepository(migrated)
+        repo.add_many([_audit_record(f"f{i}", seq_offset=i) for i in range(2)])
+
+        result = audit_route.verify_audit_chain()
+        assert result.ok is True
+        assert result.chained == 2
+        assert result.legacy == 0
+
+
+@pytest.mark.integration
 class TestApiAuditWithPostgres:
     def test_records_survive_memory_clear_and_are_queryable(
         self, migrated: Database, monkeypatch: pytest.MonkeyPatch,
@@ -398,7 +456,7 @@ class TestAlembicPersistenceMigration:
         assert audit_columns == {
             "id", "seq", "department_id", "request_id", "question", "tool",
             "ok", "error", "evidence_ref", "duration_ms", "audit_id", "input",
-            "created_at",
+            "prev_hash", "record_hash", "created_at",
         }
         assert "ix_audit_logs_request_id" in {
             i["name"] for i in inspector.get_indexes("audit_logs")

@@ -24,6 +24,7 @@ from typing import Any, cast
 import yaml
 
 from src.core.exceptions import ConfigError
+from src.core.secret_refs import resolve_secret_reference
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 _CONFIG_DIR = _PROJECT_ROOT / "config"
@@ -90,7 +91,12 @@ def _parse_tool_overrides(value: Any) -> dict[str, dict[str, Any]]:
 
 
 def _resolve_env(value: Any) -> Any:
-    """Recursively replace ``${VAR}`` / ``${VAR:-default}`` with env values."""
+    """Recursively replace ``${VAR}`` / ``${VAR:-default}`` with env values.
+
+    Phase 6.4: a resolved string may also be a ``secret://`` / ``enc://``
+    reference, which is resolved here so the YAML file never stores plaintext
+    credentials.  Plain values keep the pre-6.4 behaviour exactly.
+    """
     if isinstance(value, str):
 
         def _sub(match: re.Match[str]) -> str:
@@ -102,7 +108,7 @@ def _resolve_env(value: Any) -> Any:
                 return default
             return ""
 
-        return _ENV_VAR_RE.sub(_sub, value)
+        return resolve_secret_reference(_ENV_VAR_RE.sub(_sub, value))
     if isinstance(value, dict):
         return {k: _resolve_env(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -796,6 +802,49 @@ class PIISettings:
 
 
 @dataclass
+class RateLimitSettings:
+    """Process-local API rate limiting (Phase 6.4).
+
+    Disabled by default because ``429`` responses are an observable behaviour
+    change; deployments opt in with ``RATE_LIMIT_ENABLED=true``.
+    """
+
+    enabled: bool = False
+    requests: int = 120
+    window_seconds: float = 60.0
+    burst: int = 0
+    key_by: str = "token"
+    include_paths: tuple[str, ...] = ("/api",)
+    exclude_paths: tuple[str, ...] = (
+        "/health",
+        "/docs",
+        "/openapi.json",
+        "/redoc",
+        "/api/auth",
+    )
+    trust_forwarded_for: bool = False
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> RateLimitSettings:
+        return cls(
+            enabled=_as_bool(d.get("enabled"), cls.enabled),
+            requests=max(int(d.get("requests", cls.requests) or cls.requests), 1),
+            window_seconds=float(
+                d.get("window_seconds", cls.window_seconds) or cls.window_seconds
+            ),
+            burst=max(int(d.get("burst", cls.burst) or 0), 0),
+            key_by=str(d.get("key_by", cls.key_by) or cls.key_by).strip().lower(),
+            include_paths=_as_list(d.get("include_paths"), lower=False)
+            or cls.include_paths,
+            exclude_paths=_as_list(d.get("exclude_paths"), lower=False)
+            or cls.exclude_paths,
+            trust_forwarded_for=_as_bool(
+                d.get("trust_forwarded_for"), cls.trust_forwarded_for,
+            ),
+        )
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -820,6 +869,7 @@ class Settings:
         default_factory=PromptSafetySettings
     )
     pii_redaction: PIISettings = field(default_factory=PIISettings)
+    rate_limit: RateLimitSettings = field(default_factory=RateLimitSettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -871,6 +921,9 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         ),
         pii_redaction=PIISettings.from_dict(
             _section(settings_raw, "pii_redaction"),
+        ),
+        rate_limit=RateLimitSettings.from_dict(
+            _section(settings_raw, "rate_limit"),
         ),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),

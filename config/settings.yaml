@@ -5,6 +5,14 @@
 # must never contain secrets - secrets come from environment variables
 # (.env / .env.example) and are referenced here by ${VAR} placeholders.
 #
+# Phase 6.4 also resolves explicit secret references, which fail fast instead
+# of silently becoming an empty string:
+#   secret://env/NAME       required environment variable
+#   secret://file/PATH      file content (relative to the project root)
+#   enc://<fernet-token>    Fernet token decrypted with EAE_CONFIG_KEY
+# Generate a key with `python -m src.core.secret_refs keygen` and encrypt a
+# value with `python -m src.core.secret_refs encrypt '<value>'`.
+#
 # Loading is implemented in Phase 1 by src/core/config_loader.py.
 # ---------------------------------------------------------------------------
 
@@ -334,6 +342,21 @@ pii_redaction:
   redact_ip: ${PII_REDACT_IP:-true}
   redact_secrets: ${PII_REDACT_SECRETS:-true}
   redact_logs: ${PII_REDACT_LOGS:-true}
+
+# --- API rate limiting (Phase 6.4) -----------------------------------------
+# Disabled by default: a 429 is an observable behaviour change, so enable it
+# explicitly per deployment.  One token bucket per bearer token (hashed) or,
+# when no token is present, per client IP.  Rejections return 429 with
+# Retry-After / X-RateLimit-* headers.
+rate_limit:
+  enabled: ${RATE_LIMIT_ENABLED:-false}
+  requests: ${RATE_LIMIT_REQUESTS:-120}
+  window_seconds: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+  burst: ${RATE_LIMIT_BURST:-0}                  # 0 = same as requests
+  key_by: ${RATE_LIMIT_KEY_BY:-token}            # token | ip
+  include_paths: ${RATE_LIMIT_INCLUDE_PATHS:-/api}
+  exclude_paths: ${RATE_LIMIT_EXCLUDE_PATHS:-/health,/docs,/openapi.json,/redoc,/api/auth}
+  trust_forwarded_for: ${RATE_LIMIT_TRUST_FORWARDED_FOR:-false}
 
 # --- Verification ----------------------------------------------------------
 # Phase 4 Claim-Evidence Verification.  Thresholds are read by

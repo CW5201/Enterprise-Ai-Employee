@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from src.api.rate_limit import install_rate_limit
 from src.api.routes.analytics import router as analytics_router
 from src.api.routes.approvals import router as approvals_router
 from src.api.routes.audit import router as audit_router
@@ -75,6 +76,9 @@ def create_app() -> FastAPI:
     # Phase 6.3: one PII policy for every application log record.
     install_log_redaction()
     app = FastAPI(title="Enterprise AI Employee", version="0.6.0")
+    # Phase 6.4: rate limiting is added *before* CORS so the CORS layer stays
+    # outermost and still decorates a 429 with the browser-facing headers.
+    install_rate_limit(app)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
