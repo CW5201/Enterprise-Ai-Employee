@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.core.pii_redaction import redact_text
+
 
 class ReportTool:
     """Tool for assembling the final structured report with evidence and charts.
@@ -102,19 +104,19 @@ class ReportTool:
         # Subject: the task this report came from
         if question:
             lines.append("## 任务\n")
-            lines.append(question + "\n\n")
+            lines.append(redact_text(question) + "\n\n")
 
         # Answer section
         lines.append("## 答案\n")
-        lines.append(answer + "\n\n")
+        lines.append(redact_text(answer) + "\n\n")
 
         # Evidence section
         if evidence:
             lines.append("## 证据来源\n")
             for i, ev in enumerate(evidence, 1):
-                source_type = ev.get("source_type", "unknown")
-                source_ref = ev.get("source_ref", "unknown")
-                content = ev.get("content", "")
+                source_type = redact_text(ev.get("source_type", "unknown"))
+                source_ref = redact_text(ev.get("source_ref", "unknown"))
+                content = redact_text(ev.get("content", ""))
                 # Truncate content if too long
                 if len(content) > 200:
                     content = content[:200] + "..."

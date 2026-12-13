@@ -19,6 +19,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from src.core.pii_redaction import redact_text, redact_value
 from src.trace.context import get_trace_context
 from src.trace.repository import TraceRepository, empty_cost_summary
 
@@ -40,6 +41,13 @@ def _clip(value: Any, limit: int) -> str | None:
         return None
     text = str(value)
     return text[:limit]
+
+
+def _clip_redacted(value: Any, limit: int) -> str | None:
+    """Clip and mask PII (task text / error text can carry identifiers)."""
+    if value is None:
+        return None
+    return redact_text(str(value))[:limit]
 
 
 class TraceService:
@@ -83,7 +91,7 @@ class TraceService:
             "id": str(uuid.uuid4()),
             "department_id": context.department_id,
             "request_id": _clip(context.request_id, _MAX_REQUEST_ID) or "",
-            "task": _clip(task, _MAX_TASK),
+            "task": _clip_redacted(task, _MAX_TASK),
             "node": _clip(getattr(usage, "node", None), _MAX_NODE),
             "model": _clip(getattr(usage, "model", None), 128) or "",
             "provider": _clip(getattr(usage, "provider", None), 64) or "",
@@ -135,11 +143,12 @@ class TraceService:
                     "department_id": resolved_department,
                     "request_id": _clip(resolved_request_id, _MAX_REQUEST_ID)
                     or "",
-                    "task": _clip(resolved_task, _MAX_TASK),
+                    "task": _clip_redacted(resolved_task, _MAX_TASK),
                     "tool": _clip(raw.get("tool", ""), 128) or "",
                     "ok": bool(raw.get("ok", False)),
                     "error": (
-                        str(raw["error"]) if raw.get("error") is not None else None
+                        _clip_redacted(raw["error"], 2000)
+                        if raw.get("error") is not None else None
                     ),
                     "duration_ms": (
                         float(raw["duration_ms"])
@@ -147,7 +156,7 @@ class TraceService:
                         else None
                     ),
                     "audit_id": _clip(raw.get("audit_id"), 128),
-                    "evidence_ref": _clip(raw.get("evidence_ref"), 256),
+                    "evidence_ref": _clip_redacted(raw.get("evidence_ref"), 256),
                     "created_at": created_at,
                 }
             )
@@ -183,11 +192,11 @@ class TraceService:
             ),
             "request_id": _clip(request_id or context.request_id, _MAX_REQUEST_ID)
             or "",
-            "task": _clip(task or context.task, _MAX_TASK),
+            "task": _clip_redacted(task or context.task, _MAX_TASK),
             "type": str(type)[:64],
             "node": _clip(node, _MAX_NODE),
             "status": _clip(status, 32),
-            "data": data or {},
+            "data": redact_value(data or {}),
             "created_at": _iso_now(),
         }
         self._safe("record_event", self._repository.add_task_events, [record])

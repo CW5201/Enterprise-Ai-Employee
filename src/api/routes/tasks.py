@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 from src.auth.dependencies import CurrentUser, require_permission
 from src.auth.scope import DataScope, department_for_write
+from src.core.pii_redaction import redact_text
 
 logger = logging.getLogger("eae.api.tasks")
 
@@ -61,16 +62,20 @@ def _next_seq() -> int:
 
 
 def _to_out(record: dict[str, Any]) -> TaskOut:
-    """Project a stored record onto the response model (drops ``seq``)."""
+    """Project a stored record onto the response model (drops ``seq``).
+
+    Phase 6.3: legacy rows (or rows written before the policy changed) are
+    still masked on read.
+    """
     return TaskOut(
         id=record["id"],
-        question=record["question"],
+        question=redact_text(record["question"]),
         status=record["status"],
         created_at=record["created_at"],
         completed_at=record.get("completed_at"),
         latency_ms=record.get("latency_ms"),
         route=record.get("route", ""),
-        answer=record.get("answer", ""),
+        answer=redact_text(record.get("answer", "")),
     )
 
 
@@ -121,13 +126,13 @@ def record_task(
         "id": task_id or str(uuid.uuid4()),
         "seq": _next_seq(),
         "department_id": department_id,
-        "question": question,
+        "question": redact_text(question),
         "status": status,
         "created_at": _now_iso(),
         "completed_at": _now_iso(),
         "latency_ms": latency_ms,
         "route": route,
-        "answer": answer,
+        "answer": redact_text(answer),
     }
     _tasks[record["id"]] = record
     _evict_oldest()
@@ -182,7 +187,7 @@ def create_task(
         "id": task_id,
         "seq": _next_seq(),
         "department_id": department_for_write(user),
-        "question": question,
+        "question": redact_text(question),
         "status": "running",
         "created_at": now,
         "completed_at": None,
@@ -225,7 +230,7 @@ def create_task(
         if _tasks.get(task_id) is record:
             record["status"] = "completed"
             record["route"] = result.get("route", "")
-            record["answer"] = result.get("answer", "")
+            record["answer"] = redact_text(result.get("answer", ""))
             record["latency_ms"] = result.get("latency", {}).get("total_ms", 0.0)
             record["completed_at"] = _now_iso()
 

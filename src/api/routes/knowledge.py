@@ -13,6 +13,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
+from src.core.pii_redaction import redact_text
+
 router = APIRouter(tags=["knowledge"])
 
 KB_ROOT = Path(__file__).resolve().parents[3] / "data" / "knowledge_base"
@@ -95,7 +97,9 @@ def get_document_content(doc_id: str) -> dict[str, Any]:
     return {
         "id": doc_id,
         "title": docs[0]["title"],
-        "content": text,
+        # Phase 6.3: the raw knowledge base is served through the same PII
+        # policy as every other text output.
+        "content": redact_text(text),
     }
 
 

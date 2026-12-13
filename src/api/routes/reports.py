@@ -29,6 +29,7 @@ from pydantic import BaseModel
 
 from src.auth.dependencies import CurrentUser, require_permission
 from src.auth.scope import DataScope
+from src.core.pii_redaction import redact_text, redact_value
 
 logger = logging.getLogger("eae.api.reports")
 
@@ -77,11 +78,13 @@ def _title(question: str) -> str:
 
 def _summary(record: dict[str, Any]) -> dict[str, Any]:
     """Strip the Markdown body and internal keys from a stored record."""
-    return {
-        k: v
-        for k, v in record.items()
-        if k not in ("markdown", "seq", "object_key", "department_id")
-    }
+    return redact_value(
+        {
+            k: v
+            for k, v in record.items()
+            if k not in ("markdown", "seq", "object_key", "department_id")
+        }
+    )
 
 
 def _object_store():
@@ -109,8 +112,13 @@ def _upload_report_object(record: dict[str, Any]) -> None:
 
 
 def _markdown(record: dict[str, Any]) -> str:
-    """Prefer the object store, falling back to the persisted Markdown body."""
-    fallback = str(record.get("markdown") or "")
+    """Prefer the object store, falling back to the persisted Markdown body.
+
+    Phase 6.3: the body is masked on the way out as well, so an older stored
+    report (written before the policy, or read from object storage) cannot
+    leak PII through the detail / download routes.
+    """
+    fallback = redact_text(str(record.get("markdown") or ""))
     store = _object_store()
     if store is None:
         return fallback
@@ -128,8 +136,8 @@ def _markdown(record: dict[str, Any]) -> str:
         return fallback
     if stored is None:
         return fallback
-    record["markdown"] = stored
-    return stored
+    record["markdown"] = redact_text(stored)
+    return record["markdown"]
 
 
 def _report_repository():
@@ -211,7 +219,11 @@ def record_run_report(
 
     from src.tools.report_tool import ReportTool
 
-    items = list(evidence or [])
+    # Phase 6.3: mask PII before assembly so the stored record, the object
+    # store copy, the listing and the download all share one policy.
+    question = redact_text(question)
+    answer = redact_text(answer)
+    items = redact_value(list(evidence or []))
     summary = verification_summary or {}
     result = ReportTool().run(
         answer=answer,

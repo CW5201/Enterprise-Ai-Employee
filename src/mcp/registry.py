@@ -24,6 +24,7 @@ from collections.abc import Callable
 from typing import Any
 
 from src.core.config_loader import MCPServerSettings, MCPSettings
+from src.core.pii_redaction import redact_text, redact_value
 from src.mcp.errors import (
     MCPCircuitOpenError,
     MCPDisabledError,
@@ -37,8 +38,6 @@ from src.mcp.transport import SDKToolBackend, ToolBackend
 logger = logging.getLogger("eae.mcp.registry")
 
 __all__ = ["MCPToolCenter"]
-
-_SENSITIVE_KEYS = ("password", "secret", "token", "api_key", "apikey", "authorization")
 
 
 class MCPToolCenter:
@@ -357,20 +356,9 @@ def _first_error(raw: dict[str, Any]) -> str:
 
 
 def _redact(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {
-            key: ("***" if _is_sensitive(key) else _redact(item))
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_redact(item) for item in value]
-    return value
-
-
-def _is_sensitive(key: str) -> bool:
-    lowered = key.lower()
-    return any(marker in lowered for marker in _SENSITIVE_KEYS)
+    """Mask credential keys and PII text (Phase 6.3 unified policy)."""
+    return redact_value(value)
 
 
 def _safe_text(text: str, limit: int = 300) -> str:
-    return text.replace("\n", " ")[:limit]
+    return redact_text(text.replace("\n", " "))[:limit]

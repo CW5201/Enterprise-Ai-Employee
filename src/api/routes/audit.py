@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from src.api.redaction import to_plain
 from src.auth.dependencies import CurrentUser, require_permission
 from src.auth.scope import DataScope
+from src.core.pii_redaction import redact_text, redact_value
 
 logger = logging.getLogger("eae.api.audit")
 
@@ -73,17 +74,21 @@ def _evict_oldest() -> None:
 
 
 def _summary(record: dict[str, Any]) -> dict[str, Any]:
-    """Strip internal fields from a stored record."""
-    return {
-        k: v
-        for k, v in record.items()
-        if k not in ("input", "seq", "department_id")
-    }
+    """Strip internal fields from a stored record (and mask PII)."""
+    return redact_value(
+        {
+            k: v
+            for k, v in record.items()
+            if k not in ("input", "seq", "department_id")
+        }
+    )
 
 
 def _detail(record: dict[str, Any]) -> dict[str, Any]:
-    """Full record for the detail endpoint (drops internal keys)."""
-    return {k: v for k, v in record.items() if k not in ("seq", "department_id")}
+    """Full record for the detail endpoint (drops internal keys, masks PII)."""
+    return redact_value(
+        {k: v for k, v in record.items() if k not in ("seq", "department_id")}
+    )
 
 
 def _to_out(record: dict[str, Any]) -> AuditOut:
@@ -135,14 +140,16 @@ def _build_rows(
                 "id": str(uuid.uuid4()),
                 "department_id": department_id,
                 "request_id": str(request_id or "")[:128],
-                "question": str(question or ""),
+                "question": redact_text(str(question or "")),
                 "tool": str(call.get("tool", ""))[:64],
                 "ok": bool(call.get("ok", False)),
                 "error": (
-                    str(call["error"]) if call.get("error") is not None else None
+                    redact_text(str(call["error"]))
+                    if call.get("error") is not None else None
                 ),
                 "evidence_ref": (
-                    str(evidence_ref)[:256] if evidence_ref is not None else None
+                    redact_text(str(evidence_ref))[:256]
+                    if evidence_ref is not None else None
                 ),
                 "duration_ms": (
                     float(duration) if duration is not None else None
@@ -150,7 +157,7 @@ def _build_rows(
                 "audit_id": (
                     str(audit_id)[:128] if audit_id is not None else None
                 ),
-                "input": call.get("input") or {},
+                "input": redact_value(call.get("input") or {}),
                 "created_at": created_at,
             }
         )

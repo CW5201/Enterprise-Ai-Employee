@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from src.api.redaction import (
+    redact_outgoing,
     sanitize_evidence_list,
     strip_raw_content,
     to_plain,
@@ -127,6 +128,11 @@ def chat(
         "verification_summary": strip_raw_content(to_plain(final.get("verification_summary") or {})),
         "guard": strip_raw_content(to_plain(final.get("guard_decision") or {})),
     }
+
+    # Phase 6.3: one unified PII policy for every outgoing field (answer, SQL,
+    # citation text, verification reasons).  Applying it before the report /
+    # task / audit writers means the persisted copies inherit the same mask.
+    payload = redact_outgoing(payload)
 
     # Phase 6.7: the same run is also assembled into a downloadable report.
     # Only runs that produced an answer are recorded - a clarification reply

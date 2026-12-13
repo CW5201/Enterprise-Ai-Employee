@@ -39,6 +39,7 @@ from src.api.routes.trace import router as trace_router
 from src.api.routes.workflows import router as workflows_router
 from src.auth.dependencies import require_authenticated
 from src.core.exceptions import RetrievalError
+from src.core.pii_redaction import install_log_redaction
 from src.graph.builder import DigitalEmployee
 
 logger = logging.getLogger("eae.api")
@@ -71,6 +72,8 @@ def _create_employee() -> DigitalEmployee:
 
 
 def create_app() -> FastAPI:
+    # Phase 6.3: one PII policy for every application log record.
+    install_log_redaction()
     app = FastAPI(title="Enterprise AI Employee", version="0.6.0")
     app.add_middleware(
         CORSMiddleware,

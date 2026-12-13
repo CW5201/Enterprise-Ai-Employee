@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.core.pii_redaction import redact_text, redact_value
+
 # Keys that carry raw business rows or document text.  They are dropped from
 # everything sent to the client: identifiers, counts and scores are enough for
 # the trace / evidence panel, and the disclosure rule for the chat endpoints is
@@ -50,7 +52,8 @@ def strip_raw_content(value: Any) -> Any:
 
     Applied to ``sql_result`` (drops ``rows``), ``tool_results`` (drops the
     per-tool ``data.rows`` / full RAG ``results``) and the Phase 4
-    ``evidence_v4`` records (drops ``content``).
+    ``evidence_v4`` records (drops ``content``).  Remaining strings are passed
+    through the unified PII policy (Phase 6.3).
     """
     if isinstance(value, list):
         return [strip_raw_content(v) for v in value]
@@ -60,7 +63,19 @@ def strip_raw_content(value: Any) -> Any:
             for k, v in value.items()
             if k not in RAW_CONTENT_KEYS
         }
+    if isinstance(value, str):
+        return redact_text(value)
     return value
+
+
+def redact_outgoing(value: Any) -> Any:
+    """Apply the unified PII policy to a response value.
+
+    Callers project raw rows / chunk text first (``strip_raw_content`` /
+    ``sanitize_evidence``); this step masks the PII that remains in scalar
+    fields and nested dictionaries.
+    """
+    return redact_value(value)
 
 
 def sanitize_evidence(ev: Any) -> dict[str, Any]:
@@ -77,7 +92,7 @@ def sanitize_evidence(ev: Any) -> dict[str, Any]:
     """
     data = to_plain(ev)
     if not isinstance(data, dict):
-        return {"source_type": "unknown", "source_ref": str(data)}
+        return redact_value({"source_type": "unknown", "source_ref": str(data)})
     out = {k: v for k, v in data.items() if k not in ("payload", "content")}
 
     source_type = str(out.get("source_type") or "")
@@ -117,7 +132,8 @@ def sanitize_evidence(ev: Any) -> dict[str, Any]:
     if source_type in ("milvus", "rag", "fake") and "preview" in safe_payload:
         # evDetail() falls back to ev.content when payload is empty.
         out["content"] = safe_payload["preview"]
-    return out
+    # Phase 6.3: mask any PII in the preview / refs that survive projection.
+    return redact_value(out)
 
 
 def sanitize_evidence_list(items: Any) -> list[dict[str, Any]]:
@@ -128,6 +144,7 @@ def sanitize_evidence_list(items: Any) -> list[dict[str, Any]]:
 __all__ = [
     "EVIDENCE_PREVIEW_CHARS",
     "RAW_CONTENT_KEYS",
+    "redact_outgoing",
     "sanitize_evidence",
     "sanitize_evidence_list",
     "strip_raw_content",

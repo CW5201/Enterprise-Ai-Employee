@@ -322,6 +322,19 @@ prompt_safety:
   detect_injection: ${PROMPT_SAFETY_DETECT_INJECTION:-true}
   max_untrusted_chars: ${PROMPT_SAFETY_MAX_UNTRUSTED_CHARS:-0}
 
+# --- Unified PII redaction (Phase 6.3) -------------------------------------
+# Masks clear-shaped identifiers on logs, API projections, reports and
+# exports.  Set PII_REDACTION_ENABLED=false to restore pre-6.3 output.
+pii_redaction:
+  enabled: ${PII_REDACTION_ENABLED:-true}
+  redact_email: ${PII_REDACT_EMAIL:-true}
+  redact_phone: ${PII_REDACT_PHONE:-true}
+  redact_id_card: ${PII_REDACT_ID_CARD:-true}
+  redact_bank_card: ${PII_REDACT_BANK_CARD:-true}
+  redact_ip: ${PII_REDACT_IP:-true}
+  redact_secrets: ${PII_REDACT_SECRETS:-true}
+  redact_logs: ${PII_REDACT_LOGS:-true}
+
 # --- Verification ----------------------------------------------------------
 # Phase 4 Claim-Evidence Verification.  Thresholds are read by
 # src/core/claim_verifier.py (VerificationConfig.from_section); business

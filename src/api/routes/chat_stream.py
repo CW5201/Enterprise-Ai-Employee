@@ -36,6 +36,7 @@ from fastapi.responses import StreamingResponse
 from src.api.redaction import (
     EVIDENCE_PREVIEW_CHARS,
     RAW_CONTENT_KEYS,
+    redact_outgoing,
     sanitize_evidence,
     strip_raw_content,
     to_plain,
@@ -192,7 +193,8 @@ def _safe_payload(node_name: str, delta: dict[str, Any]) -> dict[str, Any]:
         p["guard_decision"] = _to_plain(delta.get("guard_decision", {}))
         p["answer"] = delta.get("answer", "")
         p["answer_sources"] = _to_plain(delta.get("answer_sources", []))
-    return p
+    # Phase 6.3: every SSE payload string passes the unified PII policy.
+    return redact_outgoing(p)
 
 
 @router.post(
@@ -243,7 +245,7 @@ async def chat_stream(
 
     def _sse_generator() -> Generator[str, None, None]:
         # --- initial event ---
-        yield _sse_event({"type": "task_started", "timestamp": _ts(), "step": "intent", "status": "running", "payload": {"message": text}})
+        yield _sse_event({"type": "task_started", "timestamp": _ts(), "step": "intent", "status": "running", "payload": redact_outgoing({"message": text})})
 
         try:
             # Mirror DigitalEmployee.run(): wrap the whole graph run in one
@@ -305,6 +307,9 @@ async def chat_stream(
             completed_payload["sources"] = _to_plain(final_state.get("answer_sources", []))
             completed_payload["verification_summary"] = _to_plain(final_state.get("verification_summary", {}))
             completed_payload["guard"] = _to_plain(final_state.get("guard_decision", {}))
+
+            # Phase 6.3: one unified PII policy for the terminal SSE payload.
+            completed_payload = redact_outgoing(completed_payload)
 
             terminal_status = str(final_state.get("status") or "")
             terminal_answer = str(final_state.get("answer") or "")

@@ -757,6 +757,45 @@ class PromptSafetySettings:
 
 
 @dataclass
+class PIISettings:
+    """Unified PII redaction settings (Phase 6.3).
+
+    Enabled by default.  Masks clear-shaped identifiers (e-mail, mobile
+    number, ID card, bank card, IPv4) and credential-like dictionary keys on
+    logs, API projections, reports and exports.  ``enabled=false`` restores
+    pre-6.3 output byte-for-byte.
+    """
+
+    enabled: bool = True
+    redact_email: bool = True
+    redact_phone: bool = True
+    redact_id_card: bool = True
+    redact_bank_card: bool = True
+    redact_ip: bool = True
+    redact_secrets: bool = True
+    redact_logs: bool = True
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> PIISettings:
+        return cls(
+            enabled=_as_bool(d.get("enabled"), cls.enabled),
+            redact_email=_as_bool(d.get("redact_email"), cls.redact_email),
+            redact_phone=_as_bool(d.get("redact_phone"), cls.redact_phone),
+            redact_id_card=_as_bool(
+                d.get("redact_id_card"), cls.redact_id_card,
+            ),
+            redact_bank_card=_as_bool(
+                d.get("redact_bank_card"), cls.redact_bank_card,
+            ),
+            redact_ip=_as_bool(d.get("redact_ip"), cls.redact_ip),
+            redact_secrets=_as_bool(
+                d.get("redact_secrets"), cls.redact_secrets,
+            ),
+            redact_logs=_as_bool(d.get("redact_logs"), cls.redact_logs),
+        )
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -780,6 +819,7 @@ class Settings:
     prompt_safety: PromptSafetySettings = field(
         default_factory=PromptSafetySettings
     )
+    pii_redaction: PIISettings = field(default_factory=PIISettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -828,6 +868,9 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         ),
         prompt_safety=PromptSafetySettings.from_dict(
             _section(settings_raw, "prompt_safety"),
+        ),
+        pii_redaction=PIISettings.from_dict(
+            _section(settings_raw, "pii_redaction"),
         ),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),

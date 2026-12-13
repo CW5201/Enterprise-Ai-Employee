@@ -814,6 +814,25 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   `alembic check` 无漂移。
 - 详见 [`docs/upgrade/PHASE6_2_REPORT.md`](docs/upgrade/PHASE6_2_REPORT.md)。
 
+### Phase 6.3（升级方案）统一 PII 脱敏
+
+用一份策略覆盖所有「数据离开服务端」的路径：
+
+- 新增 `src/core/pii_redaction.py`：保守匹配邮箱、大陆手机号、带校验位的
+  18 位身份证、通过 Luhn 校验的银行卡、IPv4；命中替换为
+  `[EMAIL_REDACTED]` 等稳定标签。
+- 递归脱敏 JSON 结构；`password` / `token` / `api_key` / `authorization`
+  等敏感键统一替换为 `***`，与既有 MCP / Skill 审计行为一致。
+- 日志：`PIIRedactionFilter` 安装到 `eae.*` / `uvicorn` 日志器及 handler，
+  脱敏消息、格式化参数与异常文本；创建应用时自动安装。
+- 输出路径：chat / SSE 载荷、证据预览、任务历史、审计台账、Trace
+  记录、知识库原文、报告生成与下载全部经过同一策略。
+- `config/settings.yaml` / `.env.example` 新增 `pii_redaction`；
+  默认启用，`PII_REDACTION_ENABLED=false` 可完整回退。
+- 新增 28 条单测；全量 1010 条单测通过，69 条真实 PostgreSQL 集成通过，
+  `alembic check` 无漂移。
+- 详见 [`docs/upgrade/PHASE6_3_REPORT.md`](docs/upgrade/PHASE6_3_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |
