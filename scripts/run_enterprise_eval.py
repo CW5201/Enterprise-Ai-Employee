@@ -636,16 +636,30 @@ class _DisabledKG:
 # ---------------------------------------------------------------------------
 
 
+def make_task_predictor(
+    config: SystemConfig, force_offline: bool,
+) -> Any:
+    """Return a ``task -> prediction`` callable for one system configuration.
+
+    Phase 6.5 reuses this from the Evaluation Center executor so a background
+    run drives exactly the same Phase 5 harness as the CLI.  The runner is
+    built once per run, not once per task.
+    """
+    if config.llm_only:
+        return lambda task: _run_llm_only(config, task)
+    if config.kind == "baseline" and config.name in (
+        "B2_static_rag", "B3_static_sql",
+    ):
+        return lambda task: _run_static_tool(config, task)
+    dispatch = _make_graph_runner(config, force_offline)
+    return lambda task: _run_graph_system(config, task, dispatch)
+
+
 def run_system(config: SystemConfig, tasks: list[dict[str, Any]], force_offline: bool) -> dict[str, Any]:
-    dispatch = _make_graph_runner(config, force_offline) if not config.llm_only else None
+    predict = make_task_predictor(config, force_offline)
     records: list[dict[str, Any]] = []
     for task in tasks:
-        if config.llm_only:
-            pred = _run_llm_only(config, task)
-        elif config.kind == "baseline" and config.name in ("B2_static_rag", "B3_static_sql"):
-            pred = _run_static_tool(config, task)
-        else:
-            pred = _run_graph_system(config, task, dispatch)
+        pred = predict(task)
         records.append(em.score_task(task, pred))
     summary = em.summarise(records)
     return {"system": config.name, "config": _config_payload(config), "results": records,

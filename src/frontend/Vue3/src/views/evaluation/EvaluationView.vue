@@ -25,6 +25,183 @@
       class="mt-4"
     />
 
+    <!-- Phase 6.5: task-ified runs (independent of the artifacts above) -->
+    <div class="panel runs-panel">
+      <div class="panel-head">评测任务</div>
+      <div class="run-toolbar">
+        <el-select
+          v-model="runForm.system"
+          size="small"
+          placeholder="选择系统"
+          class="run-system"
+        >
+          <el-option
+            v-for="s in systems"
+            :key="s.name"
+            :label="s.name"
+            :value="s.name"
+          >
+            <span>{{ s.name }}</span>
+            <span class="run-option-kind">{{ s.kind }}</span>
+          </el-option>
+        </el-select>
+        <el-input-number
+          v-model="runForm.limit"
+          :min="1"
+          :max="500"
+          size="small"
+          controls-position="right"
+          class="run-limit"
+        />
+        <el-switch
+          v-model="runForm.offline"
+          size="small"
+          active-text="离线确定性"
+        />
+        <el-button
+          type="primary"
+          size="small"
+          :loading="creating"
+          :disabled="!runForm.system"
+          @click="createRun"
+        >
+          新建评测
+        </el-button>
+        <el-button size="small" :loading="runsLoading" @click="refreshRuns">
+          刷新
+        </el-button>
+      </div>
+      <el-alert
+        v-if="runsError"
+        :title="`评测任务加载失败：${runsError}`"
+        type="error"
+        :closable="false"
+        show-icon
+        class="runs-alert"
+      />
+      <div class="table-scroll">
+        <el-table
+          :data="runs"
+          size="small"
+          empty-text="暂无评测任务"
+          @row-click="selectRun"
+        >
+          <el-table-column prop="system" label="系统" width="180" />
+          <el-table-column label="状态" width="100">
+            <template #default="{ row }">
+              <el-tag size="small" :type="statusType(row.status)">
+                {{ statusLabel(row.status) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="进度" width="170">
+            <template #default="{ row }">
+              <el-progress
+                :percentage="Math.round((row.progress ?? 0) * 100)"
+                :status="row.status === 'failed' ? 'exception' : undefined"
+                :stroke-width="8"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="任务" width="100">
+            <template #default="{ row }">
+              {{ row.completed_tasks }}/{{ row.total_tasks || row.task_limit }}
+            </template>
+          </el-table-column>
+          <el-table-column label="失败" width="70">
+            <template #default="{ row }">{{ row.failed_tasks }}</template>
+          </el-table-column>
+          <el-table-column label="成功率" width="90">
+            <template #default="{ row }">
+              {{ pct(row.summary?.overall?.task_success_rate) }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="created_at" label="创建时间" min-width="170" />
+          <el-table-column label="操作" width="80">
+            <template #default="{ row }">
+              <el-button
+                link
+                type="primary"
+                size="small"
+                @click.stop="selectRun(row)"
+              >
+                详情
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+    </div>
+
+    <!-- Selected run: metrics + failure cases -->
+    <div v-if="selectedRun" class="panel">
+      <div class="panel-head">
+        评测详情 · {{ selectedRun.system }}
+        <el-button link size="small" @click="selectedRun = null">关闭</el-button>
+      </div>
+      <el-alert
+        v-if="selectedRun.error"
+        :title="selectedRun.error"
+        type="error"
+        :closable="false"
+        show-icon
+        class="runs-alert"
+      />
+      <div class="run-metrics">
+        <div class="run-metric">
+          <span class="run-metric-label">状态</span>
+          <el-tag size="small" :type="statusType(selectedRun.status)">
+            {{ statusLabel(selectedRun.status) }}
+          </el-tag>
+        </div>
+        <div class="run-metric">
+          <span class="run-metric-label">任务成功率</span>
+          <span>{{ pct(selectedRun.summary?.overall?.task_success_rate) }}</span>
+        </div>
+        <div class="run-metric">
+          <span class="run-metric-label">路由准确率</span>
+          <span>{{ pct(selectedRun.summary?.overall?.route_accuracy) }}</span>
+        </div>
+        <div class="run-metric">
+          <span class="run-metric-label">答案精确匹配</span>
+          <span>{{ pct(selectedRun.summary?.overall?.answer_exact) }}</span>
+        </div>
+        <div class="run-metric">
+          <span class="run-metric-label">工具 F1</span>
+          <span>{{ selectedRun.summary?.overall?.tool_f1?.toFixed(3) ?? '—' }}</span>
+        </div>
+        <div class="run-metric">
+          <span class="run-metric-label">平均耗时</span>
+          <span>
+            {{ selectedRun.summary?.overall?.latency_total_ms_mean?.toFixed(0) ?? '—' }}
+            ms
+          </span>
+        </div>
+      </div>
+      <div class="panel-sub">失败案例（{{ selectedRun.failure_count }}）</div>
+      <div class="table-scroll">
+        <el-table :data="selectedRun.failures" size="small" empty-text="没有失败案例">
+          <el-table-column prop="task_id" label="任务" width="160" />
+          <el-table-column prop="task_type" label="类型" width="110" />
+          <el-table-column label="路由" width="80">
+            <template #default="{ row }">
+              {{ row.route_correct ? '正确' : '错误' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="失败分类" min-width="200">
+            <template #default="{ row }">
+              {{ (row.failure_categories as string[]).join(', ') || '—' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="错误" min-width="220">
+            <template #default="{ row }">
+              {{ (row.errors as string[]).join('; ') || '—' }}
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+    </div>
+
     <template v-if="summary?.available">
       <!-- Baselines -->
       <div class="panel">
@@ -116,10 +293,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import * as echarts from 'echarts'
-import { getEvaluationSummary } from '@/api/evaluation'
-import type { EvaluationEntry, EvaluationSummary } from '@/types'
+import {
+  createEvaluationRun,
+  getEvaluationRun,
+  getEvaluationRuns,
+  getEvaluationSystems,
+  getEvaluationSummary,
+} from '@/api/evaluation'
+import type {
+  EvaluationEntry,
+  EvaluationRun,
+  EvaluationRunDetail,
+  EvaluationSummary,
+  EvaluationSystem,
+} from '@/types'
 
 const summary = ref<EvaluationSummary | null>(null)
 // Start in the loading state: these pages fetch in onMounted, and a `false`
@@ -129,6 +318,38 @@ const loadError = ref('')
 
 const chartRef = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
+
+// --- Phase 6.5: task-ified runs -----------------------------------------
+
+const systems = ref<EvaluationSystem[]>([])
+const runs = ref<EvaluationRun[]>([])
+const runsLoading = ref(false)
+const creating = ref(false)
+const runsError = ref('')
+const selectedRun = ref<EvaluationRunDetail | null>(null)
+const runForm = reactive({ system: '', limit: 25, offline: true })
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+const ACTIVE_STATUSES = new Set(['queued', 'running'])
+const STATUS_LABELS: Record<string, string> = {
+  queued: '排队中',
+  running: '运行中',
+  completed: '已完成',
+  failed: '失败',
+}
+
+function statusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status
+}
+
+function statusType(
+  status: string,
+): 'success' | 'warning' | 'danger' | 'info' {
+  if (status === 'completed') return 'success'
+  if (status === 'running') return 'warning'
+  if (status === 'failed') return 'danger'
+  return 'info'
+}
 
 interface MetricRow {
   name: string
@@ -168,6 +389,89 @@ async function load() {
     loadError.value = err instanceof Error ? err.message : String(err)
   } finally {
     loading.value = false
+  }
+}
+
+async function loadSystems() {
+  try {
+    systems.value = await getEvaluationSystems()
+    if (!runForm.system && systems.value.length) {
+      runForm.system = systems.value.some((s) => s.name === 'A_full')
+        ? 'A_full'
+        : systems.value[0].name
+    }
+  } catch (err) {
+    runsError.value = err instanceof Error ? err.message : String(err)
+  }
+}
+
+function syncPolling() {
+  // Poll only while a run is queued / running, so an idle page is silent.
+  const active = runs.value.some((r) => ACTIVE_STATUSES.has(r.status))
+  if (active && !pollTimer) {
+    pollTimer = setInterval(() => {
+      void refreshRuns()
+    }, 3000)
+  } else if (!active && pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+async function refreshRuns() {
+  runsLoading.value = true
+  try {
+    const data = await getEvaluationRuns({ limit: 20 })
+    runs.value = data.items
+    runsError.value = ''
+    syncPolling()
+  } catch (err) {
+    runsError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    runsLoading.value = false
+  }
+  // Keep an open detail in sync while its run is still executing.
+  const open = selectedRun.value
+  if (open && ACTIVE_STATUSES.has(open.status)) {
+    await refreshSelected()
+  }
+}
+
+async function refreshSelected() {
+  const open = selectedRun.value
+  if (!open) return
+  try {
+    selectedRun.value = await getEvaluationRun(open.id)
+  } catch {
+    // The list refresh already surfaces connectivity errors; keep the
+    // previously loaded detail rather than blanking the panel.
+  }
+}
+
+async function createRun() {
+  if (!runForm.system) return
+  creating.value = true
+  try {
+    const run = await createEvaluationRun({
+      system: runForm.system,
+      limit: runForm.limit,
+      offline: runForm.offline,
+    })
+    runs.value = [run, ...runs.value.filter((r) => r.id !== run.id)]
+    runsError.value = ''
+    syncPolling()
+  } catch (err) {
+    runsError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    creating.value = false
+  }
+}
+
+async function selectRun(run: EvaluationRun) {
+  try {
+    selectedRun.value = await getEvaluationRun(run.id)
+  } catch (err) {
+    runsError.value = err instanceof Error ? err.message : String(err)
   }
 }
 
@@ -218,9 +522,15 @@ function onResize() {
 onMounted(() => {
   window.addEventListener('resize', onResize)
   load()
+  loadSystems()
+  refreshRuns()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
   chart?.dispose()
   chart = null
 })
@@ -229,6 +539,69 @@ onBeforeUnmount(() => {
 <style scoped>
 .table-scroll {
   overflow-x: auto;
+}
+
+/* --- Phase 6.5: task-ified runs --- */
+.runs-panel {
+  margin-top: var(--eae-space-4);
+}
+
+.run-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--eae-space-2);
+  margin-bottom: var(--eae-space-3);
+}
+
+.run-system {
+  width: 200px;
+}
+
+.run-limit {
+  width: 120px;
+}
+
+.run-option-kind {
+  float: right;
+  color: var(--eae-text-muted);
+  font-size: 12px;
+  margin-left: var(--eae-space-3);
+}
+
+.runs-alert {
+  margin-bottom: var(--eae-space-3);
+}
+
+.run-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: var(--eae-space-3);
+  margin-bottom: var(--eae-space-3);
+}
+
+.run-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--eae-border);
+  border-radius: var(--eae-radius-sm);
+  padding: var(--eae-space-2) var(--eae-space-3);
+  font-size: 13px;
+  color: var(--eae-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-metric-label {
+  font-size: 12px;
+  color: var(--eae-text-secondary);
+}
+
+.panel-sub {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--eae-text-secondary);
+  margin-bottom: var(--eae-space-2);
 }
 
 .chart {

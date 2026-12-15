@@ -174,6 +174,7 @@ persistence:
   task_store: ${TASK_STORE_BACKEND:-memory}
   report_store: ${REPORT_STORE_BACKEND:-memory}
   audit_store: ${AUDIT_STORE_BACKEND:-memory}
+  evaluation_store: ${EVALUATION_STORE_BACKEND:-memory}
 
 # --- Report object storage (Phase 1.7) -------------------------------------
 # Disabled by default: reports stay in memory / PostgreSQL.  Enable after
@@ -402,3 +403,13 @@ evaluation:
     - no_task_adaptive_routing
     - no_knowledge_graph
     - no_claim_evidence_verification
+  # --- Evaluation Center runs (Phase 6.5) ----------------------------------
+  # POST /api/evaluation/runs executes one Phase 5 system over the enterprise
+  # benchmark in a background thread.  The dataset path is server-side only;
+  # the API never accepts a caller-supplied path.
+  run_dataset_path: ${EVAL_RUN_DATASET_PATH:-data/eval/enterprise_tasks.jsonl}
+  run_default_system: ${EVAL_RUN_DEFAULT_SYSTEM:-A_full}
+  run_default_limit: ${EVAL_RUN_DEFAULT_LIMIT:-25}
+  run_max_limit: ${EVAL_RUN_MAX_LIMIT:-500}
+  run_offline: ${EVAL_RUN_OFFLINE:-true}
+  run_keep: ${EVAL_RUN_KEEP:-100}       # memory cap / PostgreSQL prune budget

@@ -531,6 +531,89 @@ export interface EvaluationSummary {
   report_excerpt?: string | null
 }
 
+/** A Phase 5 system that a task-ified run can execute (Phase 6.5). */
+export interface EvaluationSystem {
+  name: string
+  kind: string
+  description: string
+}
+
+export type EvaluationRunStatus =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | (string & {})
+
+export interface EvaluationCase {
+  id: string
+  case_index: number
+  task_id: string
+  task_type?: string | null
+  difficulty?: string | null
+  success: boolean
+  route_correct: boolean
+  tool_f1?: number | null
+  answer_exact: boolean
+  any_error: boolean
+  latency_ms?: number | null
+  failure_categories: unknown[]
+  expected: Record<string, unknown>
+  predicted: Record<string, unknown>
+  errors: unknown[]
+  created_at: string
+}
+
+export interface EvaluationRunSummary {
+  tasks?: number
+  overall?: EvaluationMetrics
+  by_task_type?: Record<string, EvaluationMetrics>
+  by_difficulty?: Record<string, EvaluationMetrics>
+  [key: string]: unknown
+}
+
+export interface EvaluationRun {
+  id: string
+  system: string
+  kind: string
+  dataset: string
+  status: EvaluationRunStatus
+  offline: boolean
+  task_limit: number
+  total_tasks: number
+  completed_tasks: number
+  failed_tasks: number
+  progress: number
+  summary: EvaluationRunSummary
+  error?: string | null
+  requested_by?: string | null
+  created_at: string
+  started_at?: string | null
+  completed_at?: string | null
+}
+
+export interface EvaluationRunDetail extends EvaluationRun {
+  failure_count: number
+  failures: EvaluationCase[]
+}
+
+export interface EvaluationRunList {
+  items: EvaluationRun[]
+  total: number
+}
+
+export interface EvaluationCaseList {
+  items: EvaluationCase[]
+  total: number
+  failed_only: boolean
+}
+
+export interface EvaluationRunCreate {
+  system?: string
+  limit?: number
+  offline?: boolean
+}
+
 // --- Analytics ---
 
 export interface AnalyticsKPI {

@@ -383,6 +383,7 @@ class PersistenceSettings:
     task_store: str = "memory"
     report_store: str = "memory"
     audit_store: str = "memory"
+    evaluation_store: str = "memory"
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> PersistenceSettings:
@@ -393,6 +394,10 @@ class PersistenceSettings:
             ).strip().lower(),
             audit_store=str(
                 d.get("audit_store", cls.audit_store) or cls.audit_store
+            ).strip().lower(),
+            evaluation_store=str(
+                d.get("evaluation_store", cls.evaluation_store)
+                or cls.evaluation_store
             ).strip().lower(),
         )
 
@@ -845,6 +850,49 @@ class RateLimitSettings:
 
 
 @dataclass
+class EvaluationSettings:
+    """Evaluation Center run settings (Phase 6.5).
+
+    The Phase 5 artifacts feed ``GET /api/evaluation/summary``; this section
+    controls the *task-ified* runs added in Phase 6.5.  Runs default to the
+    deterministic offline harness so a workbench without a live model can
+    still exercise the real pipeline, and they are capped to keep a single run
+    cheap.  ``run_dataset_path`` is server-side only: the API never accepts a
+    caller-supplied path, which would turn the endpoint into a file read.
+    """
+
+    run_dataset_path: str = "data/eval/enterprise_tasks.jsonl"
+    run_default_system: str = "A_full"
+    run_default_limit: int = 25
+    run_max_limit: int = 500
+    run_offline: bool = True
+    run_keep: int = 100
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> EvaluationSettings:
+        default_limit = max(
+            int(d.get("run_default_limit", cls.run_default_limit) or 0), 1,
+        )
+        return cls(
+            run_dataset_path=str(
+                d.get("run_dataset_path", cls.run_dataset_path)
+                or cls.run_dataset_path
+            ),
+            run_default_system=str(
+                d.get("run_default_system", cls.run_default_system)
+                or cls.run_default_system
+            ),
+            run_default_limit=default_limit,
+            run_max_limit=max(
+                int(d.get("run_max_limit", cls.run_max_limit) or 0),
+                default_limit,
+            ),
+            run_offline=_as_bool(d.get("run_offline"), cls.run_offline),
+            run_keep=max(int(d.get("run_keep", cls.run_keep) or 0), 1),
+        )
+
+
+@dataclass
 class Settings:
     """Typed view over config/settings.yaml + routing_rules.yaml."""
 
@@ -870,6 +918,7 @@ class Settings:
     )
     pii_redaction: PIISettings = field(default_factory=PIISettings)
     rate_limit: RateLimitSettings = field(default_factory=RateLimitSettings)
+    evaluation: EvaluationSettings = field(default_factory=EvaluationSettings)
     routing: dict[str, Any] = field(default_factory=dict)
     verification: VerificationSettings = field(default_factory=VerificationSettings)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -924,6 +973,9 @@ def get_settings(config_dir: Path | None = None) -> Settings:
         ),
         rate_limit=RateLimitSettings.from_dict(
             _section(settings_raw, "rate_limit"),
+        ),
+        evaluation=EvaluationSettings.from_dict(
+            _section(settings_raw, "evaluation"),
         ),
         routing=routing_raw,
         verification=VerificationSettings.from_dict(_section(settings_raw, "verification")),

@@ -853,6 +853,31 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   `alembic check` 无漂移，`0010` 降级 / 升级已验证。
 - 详见 [`docs/upgrade/PHASE6_4_REPORT.md`](docs/upgrade/PHASE6_4_REPORT.md)。
 
+### Phase 6.5（升级方案）Evaluation Center 任务化
+
+在保留 `GET /api/evaluation/summary` 契约的前提下，把评测面板升级为可发起任务：
+
+- **评测 run**：新增 `evaluation_runs` / `evaluation_cases`（迁移 `0011`）。
+  `POST /api/evaluation/runs` 创建并返回 `queued`，后台 daemon 线程复用
+  Phase 5 harness 逐任务执行；`GET /api/evaluation/runs`、
+  `/runs/{id}`、`/runs/{id}/cases` 提供历史、进度、聚合指标与失败案例。
+- **存储**：默认 `memory`（进程内、有上限），
+  `EVALUATION_STORE_BACKEND=postgres` 切换为 PostgreSQL；数据库未配置时
+  告警并回退内存，与既有 `task_store` / `report_store` 一致。
+- **权限与隔离**：复用 `tasks:read` / `tasks:write`；run 记录
+  `department_id`，列表 / 详情 / cases 按部门过滤，不可见统一 404。
+- **失败保留**：单任务异常记为 `executor_error` 并照常评分；数据集缺失 /
+  为空时 run 标为 `failed`，不丢弃记录。
+- **数据集安全**：路径只来自 `evaluation.run_dataset_path`，API 不接受
+  调用方路径；`limit` 夹在 `1..run_max_limit`。
+- **前端**：`EvaluationView.vue` 新增「评测任务」面板，可选择系统、任务数
+  与离线模式，提交后 3 秒轮询进度，展示指标卡与失败案例；原有基线 /
+  消融 / 验证 / 报告展示不变。
+- 新增 16 条单测；全量 1079 条单测通过，80 条真实 PostgreSQL 集成通过，
+  迁移 `0011` 降级 / 升级已验证，`alembic check` 无漂移；前端
+  type-check、51 条 vitest 与生产构建通过。
+- 详见 [`docs/upgrade/PHASE6_5_REPORT.md`](docs/upgrade/PHASE6_5_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |

@@ -7,7 +7,9 @@ mirror the process-local stores in ``src/api/routes`` when the
 ``audit_logs``, the persistent tool-call audit ledger.  Phase 4.1 adds
 ``skill_approvals``, the persistent human-in-the-loop approval queue for
 high-risk skill steps.  Phase 4.2 adds ``workflow_runs`` / ``workflow_events``
-for resumable LangGraph workflows and their traceable event log.
+for resumable LangGraph workflows and their traceable event log.  Phase 6.5
+adds ``evaluation_runs`` / ``evaluation_cases`` for task-ified Evaluation
+Center runs.
 
 No other business table is part of these phases.
 """
@@ -614,10 +616,130 @@ class TaskEventRecord(Base):
     )
 
 
+class EvaluationRunRecord(Base):
+    """One task-ified Evaluation Center run (Phase 6.5).
+
+    A run executes a Phase 5 *system* over the enterprise benchmark in a
+    background thread.  ``summary`` stores the aggregate produced by
+    :func:`src.evaluation.enterprise_metrics.summarise`; per-task results live
+    in :class:`EvaluationCaseRecord` so failure cases can be paged without
+    loading every result.
+    """
+
+    __tablename__ = "evaluation_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    seq: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=False), nullable=False, unique=True,
+    )
+    department_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("departments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    system: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="system", server_default=text("'system'"),
+    )
+    dataset: Mapped[str] = mapped_column(String(512), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="queued", server_default=text("'queued'"),
+        index=True,
+    )
+    offline: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true"),
+    )
+    task_limit: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0"),
+    )
+    total_tasks: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0"),
+    )
+    completed_tasks: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0"),
+    )
+    failed_tasks: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0"),
+    )
+    summary: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default=text("'{}'"),
+    )
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requested_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
+
+class EvaluationCaseRecord(Base):
+    """One scored task inside an Evaluation Center run (Phase 6.5).
+
+    ``expected`` / ``predicted`` / ``errors`` are JSON text and are already
+    PII-redacted by the executor.  ``success`` mirrors ``task_success`` from
+    :mod:`src.evaluation.enterprise_metrics`, so ``failed_only=True`` is a
+    simple indexed filter.
+    """
+
+    __tablename__ = "evaluation_cases"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    seq: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=False), nullable=False, unique=True,
+    )
+    run_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("evaluation_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    case_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    task_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    task_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    difficulty: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    success: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false"),
+    )
+    route_correct: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false"),
+    )
+    tool_f1: Mapped[float | None] = mapped_column(Float, nullable=True)
+    answer_exact: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false"),
+    )
+    any_error: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false"),
+    )
+    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    failure_categories: Mapped[str] = mapped_column(
+        Text, nullable=False, default="[]", server_default=text("'[]'"),
+    )
+    expected: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default=text("'{}'"),
+    )
+    predicted: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default=text("'{}'"),
+    )
+    errors: Mapped[str] = mapped_column(
+        Text, nullable=False, default="[]", server_default=text("'[]'"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+
+
 __all__ = [
     "AuditRecord",
     "AuthSessionRecord",
     "DepartmentRecord",
+    "EvaluationCaseRecord",
+    "EvaluationRunRecord",
     "ModelCallRecord",
     "PermissionRecord",
     "ReportRecord",
