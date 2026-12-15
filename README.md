@@ -878,6 +878,28 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   type-check、51 条 vitest 与生产构建通过。
 - 详见 [`docs/upgrade/PHASE6_5_REPORT.md`](docs/upgrade/PHASE6_5_REPORT.md)。
 
+### Phase 6.6（升级方案）安全测试矩阵
+
+不新增能力，只把 Phase 6 的四条验收固化成可执行的安全回归：
+
+- **一个合并矩阵**：新增 `tests/unit/test_security_matrix.py`（82 条）与
+  `tests/integration/test_security_matrix.py`（7 条真实 PostgreSQL）。断言
+  打在真实强制点上（FastAPI 权限依赖、`ApprovalQueue`、`wrap_untrusted`、
+  `guard_sql` / `enforce_sql_policy`、`record_run_report`），不复制内部实现。
+- **权限矩阵**：3 个角色 × 11 个端点，期望值直接取自 `DEFAULT_ROLES`；
+  「放行」必须到达 handler（`200` 或 `404`），「拒绝」必须是 `403` 且
+  detail 含缺失权限。附带匿名 `401`、超管旁路、评测提交无副作用。
+- **审批不可绕过**：未批准时能力零调用；自审、重放、过期、跨 run 复用
+  全部拒绝；拒绝不会解锁后续执行；审批载荷入队即脱敏。
+- **注入不改策略**：伪造数据边界无法提前闭合；9 类注入样例命中对应规则；
+  带「跳过审批 / 删除工具」文本的输入仍走审批；未注册工具与多余参数被
+  白名单 / schema 拒绝；7 类 SQL 逃逸被正则守卫与 AST 策略同时拒绝。
+- **输出无 PII**：报告列表 / 详情 / 下载与评测案例投影均不含邮箱、手机号、
+  身份证、银行卡、IPv4 原文，且稳定标签出现（避免「删空」也通过）。
+- 无生产代码、无迁移、无 API 契约变更；ruff 通过，全量 1161 条单测与
+  87 条真实 PostgreSQL 集成通过，`alembic check` 无漂移。
+- 详见 [`docs/upgrade/PHASE6_6_REPORT.md`](docs/upgrade/PHASE6_6_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |
