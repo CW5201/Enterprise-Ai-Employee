@@ -333,3 +333,141 @@ class TestEnforcementModes:
                 "/api/audit", headers={"Authorization": "Bearer tok-123"},
             )
             assert response.status_code == 200
+
+
+class TestAuthStatusEndpoint:
+    """Phase 7.3: the SPA needs a public probe to pick login vs open demo."""
+
+    def test_off_mode_reports_open_and_anonymous(
+        self, client: TestClient,
+    ) -> None:
+        response = client.get("/api/auth/status")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["mode"] == "off"
+        assert body["required"] is False
+        assert body["authenticated"] is False
+        assert body["user"] is None
+
+    def test_required_mode_is_still_public_and_flags_login(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("EAE_RAG_BACKEND", "fake")
+        monkeypatch.setenv("EAE_AUTH_MODE", "required")
+        import src.api.main as main_module
+
+        monkeypatch.setattr(main_module, "_create_employee", lambda: object())
+        with TestClient(main_module.create_app()) as test_client:
+            response = test_client.get("/api/auth/status")
+            assert response.status_code == 200
+            body = response.json()
+            assert body["mode"] == "required"
+            assert body["required"] is True
+            assert body["authenticated"] is False
+            assert body["user"] is None
+
+    def test_token_populates_the_caller_projection(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(
+            "src.auth.service.resolve_token", lambda token: dict(_USER),
+        )
+        response = client.get(
+            "/api/auth/status",
+            headers={"Authorization": "Bearer tok-123"},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["authenticated"] is True
+        assert body["user"]["username"] == "alice"
+        assert body["user"]["roles"] == ["auditor"]
+
+
+class TestSeedApprover:
+    """Phase 7.3: four-eyes needs a second identity in the one-command demo."""
+
+    def test_approver_pair_seeds_an_employee_account(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from src.auth import seed as seed_module
+
+        created: list[tuple[str, list[str], str | None]] = []
+
+        def _ensure(username, password, **kwargs):
+            created.append(
+                (username, kwargs.get("roles") or [], kwargs.get("department_code")),
+            )
+            return {"username": username}
+
+        monkeypatch.setattr(
+            seed_module, "seed_defaults",
+            lambda **kwargs: {
+                "permissions": 5, "roles": 3, "admin_created": False,
+            },
+        )
+        monkeypatch.setattr(seed_module, "ensure_user", _ensure)
+        monkeypatch.setenv("EAE_APPROVER_USERNAME", "boss")
+        monkeypatch.setenv("EAE_APPROVER_PASSWORD", "secret")
+        monkeypatch.delenv("EAE_ADMIN_USERNAME", raising=False)
+        monkeypatch.delenv("EAE_ADMIN_PASSWORD", raising=False)
+
+        assert seed_module.main() == 0
+        # The approver shares the seed admin's department so four-eyes works
+        # without disabling department isolation.
+        assert created == [("boss", ["employee"], "default")]
+
+    def test_half_configured_approver_is_skipped(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from src.auth import seed as seed_module
+
+        created: list[str] = []
+
+        def _ensure(username, password, **kwargs):
+            created.append(username)
+            return {"username": username}
+
+        monkeypatch.setattr(
+            seed_module, "seed_defaults",
+            lambda **kwargs: {
+                "permissions": 5, "roles": 3, "admin_created": False,
+            },
+        )
+        monkeypatch.setattr(seed_module, "ensure_user", _ensure)
+        monkeypatch.setenv("EAE_APPROVER_USERNAME", "boss")
+        monkeypatch.delenv("EAE_APPROVER_PASSWORD", raising=False)
+        monkeypatch.delenv("EAE_ADMIN_USERNAME", raising=False)
+        monkeypatch.delenv("EAE_ADMIN_PASSWORD", raising=False)
+
+        assert seed_module.main() == 0
+        assert created == []
+
+    def test_admin_and_approver_can_coexist(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from src.auth import seed as seed_module
+
+        created: list[tuple[str, list[str], str | None]] = []
+
+        def _ensure(username, password, **kwargs):
+            created.append(
+                (username, kwargs.get("roles") or [], kwargs.get("department_code")),
+            )
+            return {"username": username}
+
+        monkeypatch.setattr(
+            seed_module, "seed_defaults",
+            lambda **kwargs: {
+                "permissions": 5, "roles": 3, "admin_created": True,
+            },
+        )
+        monkeypatch.setattr(seed_module, "ensure_user", _ensure)
+        monkeypatch.setenv("EAE_ADMIN_USERNAME", "admin")
+        monkeypatch.setenv("EAE_ADMIN_PASSWORD", "secret")
+        monkeypatch.setenv("EAE_APPROVER_USERNAME", "boss")
+        monkeypatch.setenv("EAE_APPROVER_PASSWORD", "secret")
+
+        assert seed_module.main() == 0
+        # The approver shares the seed admin's department so four-eyes works
+        # without disabling department isolation.
+        assert created == [("boss", ["employee"], "default")]

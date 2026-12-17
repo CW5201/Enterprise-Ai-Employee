@@ -1,30 +1,84 @@
 # ---------------------------------------------------------------------------
-# Enterprise AI Employee - local infrastructure.
+# Enterprise AI Employee - full local stack (Phase 7.1)
 #
-# Provides the PostgreSQL instance used by the optional Task / Report / Audit
-# persistence backends (Phase 1.1-1.6) and the MinIO instance used by the
-# optional report object storage (Phase 1.7).  Milvus / Neo4j / the API /
-# frontend images remain future work (Phase 7) and stay commented out below so
-# nobody mistakes them for working services.
+# One command brings up the four services the application actually uses:
 #
-# Default behaviour of the application is unchanged: persistence backends are
-# ``memory`` and report object storage is disabled unless explicitly enabled.
+#   postgres  business persistence (tasks / reports / audit / approvals /
+#             workflow checkpoints / trace / evaluation runs)
+#   minio     report object storage
+#   api       FastAPI + LangGraph, runs migrations + RBAC seed on start
+#   frontend  Vue3 SPA served by nginx, reverse-proxying /api and /health
 #
-# Usage:
-#   cp .env.example .env          # set POSTGRES_PASSWORD / MINIO_ROOT_PASSWORD
-#   docker compose -f docker/docker-compose.yml up -d postgres minio
-#   python -m alembic upgrade head
-#   python -m src.storage.seed
+# Usage (from the repository root):
 #
-# The host ports default to 55432 (PostgreSQL) and 9000/9001 (MinIO) so they do
-# not collide with local services.
+#   cp .env.docker.example .env          # set POSTGRES_PASSWORD etc.
+#   docker compose --env-file .env -f docker/docker-compose.yml up -d --build
+#   # -> http://localhost:5173  (API: http://localhost:8000, docs: /docs)
+#
+# Optional profile for the real retrieval stack (large images, not required
+# for the demo — the default API runs the offline deterministic backend):
+#
+#   docker compose --env-file .env -f docker/docker-compose.yml \
+#       --profile full up -d milvus neo4j
+#
+# Registry notes:
+#   * EAE_REGISTRY lets you prefix third-party images with a mirror, e.g.
+#     EAE_REGISTRY=docker.m.daocloud.io/
+#   * EAE_INSTALL_ML=0 builds a lean API image without sentence-transformers
+#     (torch).  That is a supported offline deployment; set it back to 1 for
+#     the full embedding / reranker stack.
+#
+# The application defaults stay unchanged for code that runs outside Docker:
+# memory backends, auth off.  Compose *deliberately* opts into PostgreSQL,
+# MinIO and persisted trace because a "one command stack" that silently keeps
+# everything in a container's memory would be a demo, not a deployment.
 # ---------------------------------------------------------------------------
 
 name: enterprise-ai-employee
 
+x-api-env: &api-env
+  APP_ENV: docker
+  APP_LOG_LEVEL: INFO
+  # --- PostgreSQL-backed persistence -------------------------------------
+  POSTGRES_ENABLED: "true"
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: ${POSTGRES_DB:-eae}
+  POSTGRES_USER: ${POSTGRES_USER:-eae}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+  TASK_STORE_BACKEND: postgres
+  REPORT_STORE_BACKEND: postgres
+  AUDIT_STORE_BACKEND: postgres
+  EVALUATION_STORE_BACKEND: postgres
+  TRACE_ENABLED: "true"
+  TRACE_STORE: postgres
+  # --- Object storage ----------------------------------------------------
+  MINIO_ENABLED: "true"
+  MINIO_ENDPOINT: minio:9000
+  MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-eae}
+  MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+  MINIO_BUCKET: ${MINIO_BUCKET:-eae-reports}
+  MINIO_SECURE: "false"
+  # --- Retrieval / models ------------------------------------------------
+  # fake = in-process hash embeddings + lexical retrieval, no model download.
+  # Switch to "milvus" together with --profile full for the real stack.
+  EAE_RAG_BACKEND: ${EAE_RAG_BACKEND:-fake}
+  LLM_FORCE_OFFLINE: ${LLM_FORCE_OFFLINE:-1}
+  EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-cpu}
+  MILVUS_HOST: ${MILVUS_HOST:-milvus}
+  MILVUS_PORT: "19530"
+  NEO4J_URI: ${NEO4J_URI:-bolt://neo4j:7687}
+  NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
+  NEO4J_PASSWORD: ${NEO4J_PASSWORD:-}
+  # --- Auth --------------------------------------------------------------
+  EAE_AUTH_MODE: ${EAE_AUTH_MODE:-off}
+  EAE_ADMIN_USERNAME: ${EAE_ADMIN_USERNAME:-}
+  EAE_ADMIN_PASSWORD: ${EAE_ADMIN_PASSWORD:-}
+  EAE_ADMIN_EMAIL: ${EAE_ADMIN_EMAIL:-}
+
 services:
   postgres:
-    image: postgres:16-alpine
+    image: ${EAE_REGISTRY:-}library/postgres:16-alpine
     container_name: eae-postgres
     restart: unless-stopped
     environment:
@@ -42,7 +96,7 @@ services:
       retries: 20
 
   minio:
-    image: ${MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
+    image: ${EAE_REGISTRY:-}${MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
     container_name: eae-minio
     restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]
@@ -60,41 +114,122 @@ services:
       timeout: 5s
       retries: 20
 
-# --- Future services (not consumed by the application yet) -----------------
-#
-#  redis:
-#    image: redis:7-alpine
-#    container_name: eae-redis
-#    ports: ["${REDIS_HOST_PORT:-56379}:6379"]
-#    volumes: ["../data/redis:/data"]
-#
-#  api:
-#    build:
-#      context: ..
-#      dockerfile: docker/Dockerfile.api
-#    ports: ["8000:8000"]
-#    env_file: ["../.env"]
-#    depends_on: [postgres]
-#
-#  frontend:
-#    build:
-#      context: ../src/frontend/Vue3
-#      dockerfile: Dockerfile
-#    ports: ["5173:80"]
-#    depends_on: [api]
-#
-#  milvus:
-#    image: milvusdb/milvus:<pinned-version>
-#    command: ["milvus", "run", "standalone"]
-#    ports: ["19530:19530", "9091:9091"]
-#    volumes: ["../data/milvus:/var/lib/milvus"]
-#    environment:
-#      ETCD_USE_EMBED: "true"
-#      COMMON_STORAGETYPE: local
-#
-#  neo4j:
-#    image: neo4j:<pinned-version>
-#    ports: ["7474:7474", "7687:7687"]
-#    volumes: ["../data/neo4j:/data"]
-#    environment:
-#      NEO4J_AUTH: "neo4j/${NEO4J_PASSWORD}"
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+      args:
+        BASE_IMAGE: ${EAE_PYTHON_IMAGE:-python:3.11-slim}
+        INSTALL_ML: ${EAE_INSTALL_ML:-1}
+    container_name: eae-api
+    restart: unless-stopped
+    environment: *api-env
+    ports:
+      - "${API_HOST_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+        required: false
+      neo4j:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=8).status == 200 else 1)"
+      interval: 15s
+      timeout: 10s
+      retries: 8
+      start_period: 40s
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.frontend
+      args:
+        NODE_IMAGE: ${EAE_NODE_IMAGE:-node:22-alpine}
+        NGINX_IMAGE: ${EAE_NGINX_IMAGE:-nginx:1.29-alpine}
+        NPM_REGISTRY: ${EAE_NPM_REGISTRY:-}
+    container_name: eae-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_HOST_PORT:-5173}:80"
+    depends_on:
+      api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # --- Optional: real retrieval stack (profile: full) -----------------------
+  milvus:
+    image: ${EAE_REGISTRY:-}milvusdb/milvus:v2.4.15
+    container_name: eae-milvus
+    profiles: ["full"]
+    restart: unless-stopped
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      COMMON_STORAGETYPE: local
+    ports:
+      - "${MILVUS_HOST_PORT:-19530}:19530"
+      - "${MILVUS_METRICS_PORT:-9091}:9091"
+    volumes:
+      - ../data/milvus:/var/lib/milvus
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9091/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  neo4j:
+    image: ${EAE_REGISTRY:-}library/neo4j:5-community
+    container_name: eae-neo4j
+    profiles: ["full"]
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+      NEO4J_server_memory_heap_max__size: 1G
+    ports:
+      - "${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - ../data/neo4j:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "cypher-shell -u neo4j -p \"$$NEO4J_PASSWORD\" 'RETURN 1' || exit 1"
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  redis:
+    # Not consumed by the application yet (workflow / evaluation runs are
+    # in-process).  Provided for the Phase 7 worker queue; kept behind the
+    # "full" profile so the default stack has no idle service.
+    image: ${EAE_REGISTRY:-}library/redis:7-alpine
+    container_name: eae-redis
+    profiles: ["full"]
+    restart: unless-stopped
+    ports:
+      - "${REDIS_HOST_PORT:-56379}:6379"
+    volumes:
+      - ../data/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10

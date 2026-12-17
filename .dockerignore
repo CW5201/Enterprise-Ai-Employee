@@ -1,0 +1,39 @@
+# Build context excludes -----------------------------------------------------
+# Large or host-specific artefacts never belong in an image.  The Compose
+# volumes (postgres / minio / milvus / neo4j) and the local virtualenv are the
+# big offenders; model downloads and raw imports are not needed at runtime.
+
+.git
+.github
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+htmlcov
+.coverage
+
+# Local volumes / datasets that are not runtime inputs
+data/postgres
+data/minio
+data/milvus
+data/neo4j
+data/downloads
+data/raw
+data/synthetic
+
+# Frontend sources are built by docker/Dockerfile.frontend, not the API image
+src/frontend/Vue3/node_modules
+src/frontend/Vue3/dist
+src/frontend/Vue3/.vite
+src/frontend/Vue3/*.tsbuildinfo
+
+# Secrets and runtime output
+.env
+*.db
+outputs
+artifacts
+tests
+docs

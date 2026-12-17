@@ -38,7 +38,13 @@
     />
 
     <div class="panel approvals-panel">
-      <el-table v-if="approvals.length" :data="approvals" size="small" row-key="id">
+      <el-table
+        v-if="approvals.length"
+        :data="approvals"
+        size="small"
+        row-key="id"
+        data-testid="approvals-table"
+      >
         <el-table-column type="expand">
           <template #default="{ row }">
             <div class="detail-box">
@@ -82,7 +88,13 @@
         <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
             <template v-if="isDecidable(row.status)">
-              <el-button size="small" type="success" text @click="openDecision(row, 'approved')">
+              <el-button
+                size="small"
+                type="success"
+                text
+                :data-testid="`approve-${row.id}`"
+                @click="openDecision(row, 'approved')"
+              >
                 通过
               </el-button>
               <el-button size="small" type="danger" text @click="openDecision(row, 'rejected')">
@@ -114,6 +126,7 @@
           size="small"
           :type="decision === 'approved' ? 'success' : 'danger'"
           :loading="deciding"
+          data-testid="decision-confirm"
           @click="submitDecision"
         >
           {{ decision === 'approved' ? '确认通过' : '确认拒绝' }}

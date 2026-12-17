@@ -1,0 +1,132 @@
+# ---------------------------------------------------------------------------
+# Enterprise AI Employee - E2E (Phase 7.3C)
+#
+# Brings up the *deployed* stack (nginx + FastAPI + PostgreSQL + MinIO) with
+# auth required, two seeded identities, skills / workflows enabled and every
+# store persisted in PostgreSQL, then drives the seven-step demo chain with
+# Playwright.
+#
+# The same commands run locally:
+#
+#   cp docker/.env.e2e.example .env.e2e
+#   python scripts/make_e2e_duckdb.py
+#   docker compose --env-file .env.e2e \
+#       -f docker/docker-compose.yml -f docker/docker-compose.e2e.yml \
+#       up -d --build
+#   cd e2e && npm ci && npx playwright test
+#
+# It is a separate workflow from ci.yml on purpose: CI must stay fast and
+# hermetic, while this one is the acceptance gate that needs Docker.
+# ---------------------------------------------------------------------------
+
+name: e2e
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11"
+  NODE_VERSION: "22"
+  EAE_E2E_BASE_URL: http://localhost:5173
+  EAE_ADMIN_USERNAME: demo-admin
+  EAE_ADMIN_PASSWORD: e2e-admin-pass
+  EAE_APPROVER_USERNAME: demo-approver
+  EAE_APPROVER_PASSWORD: e2e-approver-pass
+
+jobs:
+  demo-chain:
+    name: Playwright demo chain
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # The real 32 MB WWI database is gitignored; the weekly-report workflow
+      # only needs three tables, so build the E2E fixture instead.
+      - name: Build the E2E DuckDB fixture
+        run: |
+          python -m pip install --quiet "duckdb==1.5.5"
+          python scripts/make_e2e_duckdb.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install Playwright + Chromium
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Prepare the E2E environment file
+        run: |
+          cp docker/.env.e2e.example .env.e2e
+          # Keep the credentials in one place (the workflow env above).
+          sed -i "s|^EAE_ADMIN_PASSWORD=.*|EAE_ADMIN_PASSWORD=${EAE_ADMIN_PASSWORD}|" .env.e2e
+          sed -i "s|^EAE_APPROVER_PASSWORD=.*|EAE_APPROVER_PASSWORD=${EAE_APPROVER_PASSWORD}|" .env.e2e
+
+      - name: Build and start the stack
+        run: |
+          docker compose --env-file .env.e2e \
+            -f docker/docker-compose.yml -f docker/docker-compose.e2e.yml \
+            up -d --build
+
+      - name: Wait for the stack to be healthy
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:5173/health > /tmp/health.json; then
+              echo "stack is up:"; cat /tmp/health.json; exit 0
+            fi
+            sleep 2
+          done
+          echo "stack did not become healthy"
+          docker compose --env-file .env.e2e \
+            -f docker/docker-compose.yml -f docker/docker-compose.e2e.yml ps
+          docker compose --env-file .env.e2e \
+            -f docker/docker-compose.yml -f docker/docker-compose.e2e.yml logs --tail=200
+          exit 1
+
+      - name: Run the demo chain
+        working-directory: e2e
+        run: npx playwright test
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 14
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: |
+          docker compose --env-file .env.e2e \
+            -f docker/docker-compose.yml -f docker/docker-compose.e2e.yml logs --tail=400
+
+      - name: Tear down
+        if: always()
+        run: |
+          docker compose --env-file .env.e2e \
+            -f docker/docker-compose.yml -f docker/docker-compose.e2e.yml \
+            down -v

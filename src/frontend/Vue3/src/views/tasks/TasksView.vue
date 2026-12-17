@@ -33,13 +33,14 @@
               :rows="3"
               placeholder="输入企业任务…"
               :disabled="streaming"
+              data-testid="task-question"
             />
             <div class="chat-input-actions">
               <el-select v-model="mode" size="small" class="mode-select" :disabled="streaming">
                 <el-option label="流式执行" value="stream" />
                 <el-option label="完整请求" value="chat" />
               </el-select>
-              <el-button type="primary" :loading="streaming" @click="run">提交</el-button>
+              <el-button type="primary" :loading="streaming" data-testid="task-submit" @click="run">提交</el-button>
             </div>
           </div>
         </div>
@@ -69,7 +70,7 @@
               {{ statusLabel(result.status) }}
             </el-tag>
             <template v-if="result">
-              <el-button size="small" text @click="openTrace()">查看 Trace</el-button>
+              <el-button size="small" text data-testid="task-trace" @click="openTrace()">查看 Trace</el-button>
               <el-button size="small" text @click="exportResult('md')">导出 Markdown</el-button>
               <el-button size="small" text @click="exportResult('json')">导出 JSON</el-button>
             </template>
@@ -87,7 +88,7 @@
 
             <div class="answer-block">
               <div class="subhead">回答</div>
-              <div class="answer-text">{{ result.answer || '（无回答）' }}</div>
+              <div class="answer-text" data-testid="task-answer">{{ result.answer || '（无回答）' }}</div>
             </div>
 
             <div v-if="result.sql" class="answer-block">
@@ -412,6 +413,7 @@ async function runStream(q?: string) {
         }
         if (ev.type === 'completed') {
           const p = ev.payload as {
+            request_id?: string
             answer?: string
             status?: string
             route?: string
@@ -430,6 +432,9 @@ async function runStream(q?: string) {
           // /api/chat response (evidence / tool_calls / verification).
           finalState = {
             ...(finalState ?? ({} as ChatResponse)),
+            // The terminal event carries the run id; without it "查看 Trace"
+            // has no target after a streamed run.
+            request_id: p.request_id ?? finalState?.request_id ?? '',
             answer: p.answer ?? finalState?.answer ?? '',
             status: p.status ?? 'completed',
             route: p.route ?? finalState?.route ?? '',

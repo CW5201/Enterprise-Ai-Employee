@@ -1,4 +1,5 @@
-import client, { apiUrl } from './client'
+import client, { apiUrl, notifyUnauthorized } from './client'
+import { authHeaders } from './session'
 import type {
   WorkflowDefinition,
   WorkflowEventRecord,
@@ -157,7 +158,7 @@ export async function streamRunEvents(
   try {
     resp = await fetch(
       apiUrl(`/api/workflows/runs/${encodeURIComponent(id)}/events/stream`),
-      { headers: { Accept: 'text/event-stream' }, signal },
+      { headers: { Accept: 'text/event-stream', ...authHeaders() }, signal },
     )
   } catch (err) {
     if ((err as Error).name !== 'AbortError') {
@@ -168,6 +169,7 @@ export async function streamRunEvents(
   }
 
   if (!resp.ok || !resp.body) {
+    if (resp.status === 401) notifyUnauthorized()
     handlers.onError(new Error(`workflow stream failed (${resp.status})`))
     handlers.onDone()
     return

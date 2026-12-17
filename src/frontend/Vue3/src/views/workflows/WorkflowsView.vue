@@ -39,13 +39,25 @@
     />
 
     <div v-if="definitions.length" class="definition-grid">
-      <div v-for="definition in definitions" :key="definition.qualified_name" class="panel definition-card">
+      <div
+        v-for="definition in definitions"
+        :key="definition.qualified_name"
+        class="panel definition-card"
+        :data-testid="`workflow-card-${definition.key}`"
+      >
         <div class="definition-head">
           <div>
             <div class="definition-name">{{ definition.name }}</div>
             <div class="muted">{{ definition.qualified_name }}</div>
           </div>
-          <el-button size="small" type="primary" @click="openStart(definition)">启动</el-button>
+          <el-button
+            size="small"
+            type="primary"
+            :data-testid="`workflow-start-${definition.key}`"
+            @click="openStart(definition)"
+          >
+            启动
+          </el-button>
         </div>
         <div class="definition-desc">{{ definition.description }}</div>
         <div class="step-chips">
@@ -61,7 +73,7 @@
         <span class="subhead">运行记录</span>
         <span class="muted">{{ runs.length }} 条</span>
       </div>
-      <el-table v-if="runs.length" :data="runs" size="small" row-key="id">
+      <el-table v-if="runs.length" :data="runs" size="small" row-key="id" data-testid="runs-table">
         <el-table-column label="创建时间" width="180">
           <template #default="{ row }">{{ fmtTime(row.created_at) }}</template>
         </el-table-column>
@@ -118,7 +130,13 @@
     <el-dialog v-model="startVisible" :title="startTitle" width="560px">
       <div class="dialog-body">
         <div class="subhead">输入参数（JSON 对象）</div>
-        <el-input v-model="startInputs" type="textarea" :rows="6" placeholder='{"question": "本周销售周报"}' />
+        <el-input
+          v-model="startInputs"
+          type="textarea"
+          :rows="6"
+          placeholder='{"question": "本周销售周报"}'
+          data-testid="workflow-inputs"
+        />
         <div class="muted">
           提示：包含邮件、日程等写操作的高风险步骤会在执行前自动进入审批队列。
         </div>
@@ -126,7 +144,13 @@
       </div>
       <template #footer>
         <el-button size="small" @click="startVisible = false">取消</el-button>
-        <el-button size="small" type="primary" :loading="starting" @click="submitStart">
+        <el-button
+          size="small"
+          type="primary"
+          :loading="starting"
+          data-testid="workflow-submit"
+          @click="submitStart"
+        >
           启动运行
         </el-button>
       </template>

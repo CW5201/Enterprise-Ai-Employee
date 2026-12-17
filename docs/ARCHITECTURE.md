@@ -465,3 +465,70 @@ Phase 0 占位的 `dataset.py` / `metrics.py` / `runner.py` / `reporter.py`
   `--offline` / `--out`）；
 - `scripts/run_enterprise_ablation.py`：Commit-3 全矩阵驱动；
 - `scripts/analyze_enterprise_failures.py`：Commit-4 分组 + 失败分析。
+
+## 22. 部署架构（Phase 7）
+
+Phase 7 不改变 §1–§21 的运行时链路，只增加「如何把既有组件放进容器并接上持久化后端」。
+默认行为保持内存 + `EAE_AUTH_MODE=off`；Compose 显式选择 PostgreSQL / MinIO / Trace。
+
+### 22.1 Compose 拓扑
+
+```
+浏览器
+  │  http://localhost:5173
+┌─▼──────────────────────────────┐
+│ frontend (nginx)               │
+│  - 托管 Vite 静态产物           │
+│  - /api、/health 反向代理       │
+│  - SSE 不缓冲                  │
+└─┬──────────────────────────────┘
+  │ http://api:8000
+┌─▼──────────────────────────────┐        ┌─────────────────────┐
+│ api (FastAPI + LangGraph)      │───────▶│ postgres:16         │
+│  entrypoint: 迁移 + 种子        │        │ 任务/报告/审计/审批  │
+│  uvicorn                        │        │ 工作流/Trace/评测    │
+└─┬──────────────────────────────┘        └─────────────────────┘
+  │ 可选
+  ├──────────────▶ minio（报告对象，失败回退 DB 副本）
+  └──────────────▶ milvus / neo4j / redis（--profile full）
+```
+
+### 22.2 容器职责
+
+| 容器 | 职责 | 健康检查 |
+|---|---|---|
+| `frontend` | nginx + SPA + 反代 | `wget http://127.0.0.1/` |
+| `api` | FastAPI + 迁移 + 种子 | `GET /health` 返回 200 |
+| `postgres` | 业务持久化 | `pg_isready` |
+| `minio` | 报告对象存储 | `/minio/health/live` |
+| `milvus`（可选） | 向量检索 | `/healthz` |
+| `neo4j`（可选） | 知识图谱 | `cypher-shell RETURN 1` |
+| `redis`（可选） | 预留 worker 队列 | `redis-cli ping` |
+
+### 22.3 存储迁移矩阵
+
+| 能力 | 本地默认 | Compose 部署 |
+|---|---|---|
+| 任务历史 | 内存 | PostgreSQL |
+| 报告正文 | 内存 | PostgreSQL（+ 可选 MinIO 对象） |
+| 工具审计 | 内存 | PostgreSQL |
+| 审批队列 | 内存 | PostgreSQL |
+| 工作流运行 | 内存 | PostgreSQL |
+| 工作流检查点 | 内存 | PostgreSQL |
+| Trace | 关闭 | PostgreSQL |
+| 评测运行 | 内存 | PostgreSQL |
+| 认证 | off | off / required（+ PostgreSQL） |
+| 检索 | 真实 Milvus | fake（默认）/ `--profile full` 真实栈 |
+
+### 22.4 启动顺序
+
+1. `postgres` / `minio` healthy；
+2. `api` entrypoint 等待 PG → `alembic upgrade head` → `src.auth.seed` →（可选）MinIO bucket；
+3. `api` 启动 uvicorn；
+4. `frontend` 启动 nginx（依赖 `api` started，不等待其健康，避免启动死锁）。
+
+### 22.5 边界
+
+- 部署不引入新的业务分支：所有后端切换都是既有配置项；
+- API URL、响应结构、SSE 语义保持不变；
+- 真实密码只来自环境变量，镜像与仓库不含密钥。

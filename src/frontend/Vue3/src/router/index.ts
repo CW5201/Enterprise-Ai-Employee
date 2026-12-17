@@ -15,10 +15,20 @@ import ApprovalsView from '@/views/approvals/ApprovalsView.vue'
 import TraceView from '@/views/trace/TraceView.vue'
 import WorkflowsView from '@/views/workflows/WorkflowsView.vue'
 import WorkflowDesignerView from '@/views/workflows/WorkflowDesignerView.vue'
+import LoginView from '@/views/auth/LoginView.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
+    {
+      // Phase 7.3: the login page lives outside AppLayout so the sidebar /
+      // header never render before a session exists.
+      path: '/login',
+      name: 'login',
+      component: LoginView,
+      meta: { title: '登录', public: true },
+    },
     {
       path: '/',
       component: AppLayout,
@@ -111,6 +121,26 @@ const router = createRouter({
       ],
     },
   ],
+})
+
+/**
+ * Phase 7.3 guard.
+ *
+ * `EAE_AUTH_MODE=off` must keep the old behaviour: `bootstrap()` leaves
+ * `required` false, so every route renders exactly as before.  Only when the
+ * API reports `required` does an anonymous visitor get bounced to /login, and
+ * `?redirect=` brings them back to the page they wanted.
+ */
+router.beforeEach(async (to) => {
+  if (to.meta?.public) return true
+
+  const auth = useAuthStore()
+  await auth.bootstrap()
+
+  if (auth.required && !auth.authenticated) {
+    return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  return true
 })
 
 router.afterEach((to) => {

@@ -900,6 +900,38 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
   87 条真实 PostgreSQL 集成通过，`alembic check` 无漂移。
 - 详见 [`docs/upgrade/PHASE6_6_REPORT.md`](docs/upgrade/PHASE6_6_REPORT.md)。
 
+## 14.5 一条命令部署（Docker Compose，Phase 7）
+
+Phase 7 提供可复现的容器化部署，默认只启动应用真正依赖的服务
+（PostgreSQL + MinIO + API + 前端），真实检索栈放在可选 `full` profile：
+
+```bash
+# 1. 准备环境文件（修改两个 CHANGE_ME 密码；真实密码不提交）
+cp docker/.env.docker.example .env
+
+# 2. 一条命令启动（首次会构建镜像 + 自动迁移 + 建账号）
+docker compose --env-file .env -f docker/docker-compose.yml up -d --build
+```
+
+启动后可访问：
+
+| 入口 | 地址 |
+|---|---|
+| 工作台 | http://localhost:5173 |
+| API 文档 | http://localhost:8000/docs |
+| 健康检查（经 nginx） | http://localhost:5173/health |
+
+- 需要登录与四眼审批时，叠加 `docker/docker-compose.e2e.yml`，把 `EAE_AUTH_MODE` 切到 `required`；
+- `--profile full` 追加 `milvus` / `neo4j` / `redis`（`redis` 尚未被应用消费）；
+- Docker Hub 不可达时，用 `EAE_REGISTRY=docker.m.daocloud.io/` 之类的镜像前缀，
+  并可用 `EAE_INSTALL_ML=0` 构建不含 torch 的 lean 镜像。
+
+验证记录：lean API 镜像 921 MB、前端镜像 77.1 MB；全栈启动即完成 11 个 Alembic 迁移与
+admin / approver 种子；`ruff` + 1167 条单元测试 + 87 条真实 PostgreSQL 集成 +
+65 条前端测试 + Playwright 七步浏览器链路（1 passed）全部通过。
+
+详见 [`docs/upgrade/PHASE7_REPORT.md`](docs/upgrade/PHASE7_REPORT.md)。
+
 ## 15. Roadmap
 
 | 阶段 | 内容 | 状态 |
@@ -914,7 +946,7 @@ Skill 是“名称 + 版本 + 状态 + 输入/输出 JSON Schema + 权限 + 声�
 | Phase 4 | Claim-Evidence Verification：Claim/Evidence 模型 + 分层验证引擎 + Answer Guard + 120 任务评测 | ✅ 已完成 |
 | Phase 5 | Evaluation：Baseline + Ablation | ✅ 已完成（480 条统一 Benchmark + 端到端 runner + 10 系统矩阵 + 分组/失败分析 + `docs/phase5/EXPERIMENT_REPORT.md`） |
 | Phase 6 | Vue3 工作台 | ✅ 已完成（8 个页面 + SSE 流式执行与 Trace + 证据/校验面板 + 结果导出与报告下载 + vitest 前端单测） |
-| Phase 7 | Docker + CI | ⬜ 未开始 |
+| Phase 7 | Docker + CI | ✅ 已完成（7.1 Compose 部署 / 7.2 四 job CI / 7.3 登录链路 + Playwright 七步验收 / 7.4 文档；详见 `docs/upgrade/PHASE7_REPORT.md`） |
 | Phase 8 | 论文与答辩 | ⬜ 未开始 |
 
 详见 [`docs/ROADMAP.md`](docs/ROADMAP.md)。

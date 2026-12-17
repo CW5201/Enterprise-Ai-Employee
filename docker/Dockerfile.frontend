@@ -1,0 +1,43 @@
+# ---------------------------------------------------------------------------
+# Enterprise AI Employee - frontend image (Phase 7.1)
+#
+# Build context: the repository root (so this Dockerfile can read both
+# src/frontend/Vue3 and docker/nginx.conf).
+#
+# Stage 1 builds the Vue3 SPA with the pinned lockfile; stage 2 serves the
+# static bundle through nginx, which also reverse-proxies /api and /health to
+# the API container (same origin, so the SPA keeps using relative URLs and
+# EventSource / fetch streaming needs no CORS).
+#
+# Knobs:
+#   NODE_IMAGE      default node:22-alpine (Vite 7 requires >= 22.12)
+#   NGINX_IMAGE     default nginx:1.29-alpine
+#   NPM_REGISTRY    default empty (registry.npmjs.org); set a mirror if needed
+# ---------------------------------------------------------------------------
+ARG NODE_IMAGE=node:22-alpine
+ARG NGINX_IMAGE=nginx:1.29-alpine
+
+FROM ${NODE_IMAGE} AS build
+
+ARG NPM_REGISTRY=
+WORKDIR /app
+
+COPY src/frontend/Vue3/package.json src/frontend/Vue3/package-lock.json ./
+RUN if [ -n "${NPM_REGISTRY}" ]; then \
+        npm ci --registry="${NPM_REGISTRY}"; \
+    else \
+        npm ci; \
+    fi
+
+COPY src/frontend/Vue3/ ./
+RUN npm run build
+
+FROM ${NGINX_IMAGE}
+
+COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+
+EXPOSE 80
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
+    CMD wget -qO- http://127.0.0.1/ >/dev/null || exit 1

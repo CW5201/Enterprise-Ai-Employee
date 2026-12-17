@@ -27,6 +27,7 @@ from typing import Any
 
 from src.core.config_loader import SkillSettings, get_settings
 from src.core.exceptions import AppError
+from src.core.pii_redaction import redact_value
 from src.db.repositories.approval_repository import (
     ApprovalRepository,
     InMemoryApprovalRepository,
@@ -48,8 +49,6 @@ __all__ = [
     "get_approval_queue",
     "reset_approval_queue",
 ]
-
-_SENSITIVE_KEYS = ("password", "secret", "token", "api_key", "apikey", "authorization")
 
 
 class ApprovalError(AppError):
@@ -95,19 +94,14 @@ def _parse_iso(value: str | None) -> datetime | None:
 
 
 def _redact(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {
-            key: ("***" if _is_sensitive(key) else _redact(item))
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_redact(item) for item in value]
-    return value
+    """Mask credentials and PII with the unified Phase 6.3 policy.
 
-
-def _is_sensitive(key: str) -> bool:
-    lowered = str(key).lower()
-    return any(marker in lowered for marker in _SENSITIVE_KEYS)
+    Credentials (``password`` / ``token`` / ...) become ``***`` and PII such as
+    an e-mail recipient becomes ``[EMAIL_REDACTED]`` before the payload is
+    stored, so every reader of the queue (approver UI, audit, PostgreSQL row)
+    sees the same masked copy.
+    """
+    return redact_value(value)
 
 
 class ApprovalQueue:

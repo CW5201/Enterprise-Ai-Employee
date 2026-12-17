@@ -14,9 +14,16 @@
           class="request-input"
           placeholder="输入 request_id"
           clearable
+          data-testid="trace-request-id"
           @keyup.enter="load()"
         />
-        <el-button size="small" type="primary" :loading="loading" @click="load()">
+        <el-button
+          size="small"
+          type="primary"
+          :loading="loading"
+          data-testid="trace-query"
+          @click="load()"
+        >
           查询
         </el-button>
         <el-button size="small" :loading="loading" @click="load(true)">刷新</el-button>
@@ -43,7 +50,7 @@
         class="mb-4"
       />
 
-      <div class="summary-grid">
+      <div class="summary-grid" data-testid="trace-summary">
         <div class="panel summary-card">
           <div class="summary-label">模型调用</div>
           <div class="summary-value">{{ trace.costs.calls }}</div>

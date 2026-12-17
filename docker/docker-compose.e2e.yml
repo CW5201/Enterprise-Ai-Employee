@@ -1,0 +1,48 @@
+# ---------------------------------------------------------------------------
+# Enterprise AI Employee - E2E override (Phase 7.3C)
+#
+# Composed on top of docker/docker-compose.yml.  It turns the *demo* stack into
+# the *acceptance* stack.  Nothing here changes the production defaults of the
+# base file; without this override the application still starts open (auth off,
+# skills/workflows disabled, memory stores).
+#
+#   docker compose --env-file .env -f docker/docker-compose.yml \
+#       -f docker/docker-compose.e2e.yml up -d --build
+#
+# What is different:
+#   * auth required      - the SPA must really log in (Playwright proves it)
+#   * two seeded users   - admin (requester) + approver (employee), because the
+#                          four-eyes rule refuses self-approval
+#   * skills + workflows enabled, every store on PostgreSQL  - the approval /
+#                          run / checkpoint rows survive a container restart
+#   * trace persisted    - the Trace page has data to read
+#
+# The API image is built with EAE_INSTALL_ML=0 (offline fake RAG), so the E2E
+# run needs no model download.  `scripts/make_e2e_duckdb.py` provides the tiny
+# WWI fixture the weekly_report skill queries.
+# ---------------------------------------------------------------------------
+
+services:
+  api:
+    environment:
+      EAE_AUTH_MODE: required
+
+      EAE_ADMIN_USERNAME: ${EAE_ADMIN_USERNAME:?set EAE_ADMIN_USERNAME}
+      EAE_ADMIN_PASSWORD: ${EAE_ADMIN_PASSWORD:?set EAE_ADMIN_PASSWORD}
+      EAE_ADMIN_EMAIL: ${EAE_ADMIN_EMAIL:-demo-admin@example.com}
+
+      EAE_APPROVER_USERNAME: ${EAE_APPROVER_USERNAME:?set EAE_APPROVER_USERNAME}
+      EAE_APPROVER_PASSWORD: ${EAE_APPROVER_PASSWORD:?set EAE_APPROVER_PASSWORD}
+      EAE_APPROVER_EMAIL: ${EAE_APPROVER_EMAIL:-demo-approver@example.com}
+
+      SKILLS_ENABLED: "true"
+      SKILLS_APPROVAL_STORE: postgres
+      SKILLS_FOUR_EYES: "true"
+
+      WORKFLOWS_ENABLED: "true"
+      WORKFLOWS_STORE: postgres
+      WORKFLOWS_CHECKPOINTER: postgres
+
+      TRACE_ENABLED: "true"
+      TRACE_STORE: postgres
+      AUDIT_STORE_BACKEND: postgres

@@ -6,6 +6,9 @@
 .env
 .env.*
 !.env.example
+# Templates that document required variables are safe to commit.
+!docker/.env.docker.example
+!docker/.env.e2e.example
 *.pem
 *.key
 credentials.json
@@ -49,6 +52,11 @@ dist-ssr/
 *.local
 .vite/
 *.tsbuildinfo
+
+# --- Playwright E2E (reports are uploaded as CI artifacts, not committed) ---
+e2e/test-results/
+e2e/playwright-report/
+e2e/blob-report/
 
 # --- Runtime output --------------------------------------------------------
 logs/

@@ -29,9 +29,15 @@
         <el-table-column label="操作" width="150">
           <template #default="{ row }">
             <el-button size="small" text @click.stop="openReport(row)">预览</el-button>
-            <a class="download-link" :href="reportDownloadUrl(row.id)" :download="fileName(row.id)">
+            <el-button
+              size="small"
+              text
+              :loading="downloadingId === row.id"
+              :data-testid="`download-${row.id}`"
+              @click.stop="download(row)"
+            >
               下载
-            </a>
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -59,13 +65,14 @@
         ></div>
         <div v-else class="panel-empty">该报告装配失败，正文为空。</div>
 
-        <a
-          class="download-link mt-4"
-          :href="reportDownloadUrl(detail.id)"
-          :download="fileName(detail.id)"
+        <el-button
+          class="mt-4"
+          size="small"
+          :loading="downloadingId === detail.id"
+          @click="download(detail)"
         >
           下载 Markdown 文件
-        </a>
+        </el-button>
       </template>
     </el-drawer>
   </div>
@@ -73,7 +80,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { getReport, listReports, reportDownloadUrl } from '@/api/reports'
+import { downloadReport, getReport, listReports, saveBlob } from '@/api/reports'
 import { renderMarkdown } from '@/utils/markdown'
 import type { ReportDetail, ReportRecord } from '@/types'
 
@@ -88,6 +95,8 @@ const detail = ref<ReportDetail | null>(null)
 const detailLoading = ref(false)
 const detailError = ref('')
 const selected = ref<ReportRecord | null>(null)
+
+const downloadingId = ref('')
 
 const renderedMarkdown = computed(() =>
   detail.value?.markdown ? renderMarkdown(detail.value.markdown) : '',
@@ -122,6 +131,18 @@ async function openReport(row: ReportRecord) {
     detailError.value = err instanceof Error ? err.message : String(err)
   } finally {
     detailLoading.value = false
+  }
+}
+
+async function download(row: { id: string }) {
+  downloadingId.value = row.id
+  try {
+    // fetch + blob: the download endpoint needs the bearer header (Phase 7.3).
+    saveBlob(await downloadReport(row.id), fileName(row.id))
+  } catch (err) {
+    loadError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    downloadingId.value = ''
   }
 }
 

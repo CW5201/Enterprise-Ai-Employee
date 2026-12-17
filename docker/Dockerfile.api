@@ -1,0 +1,65 @@
+# ---------------------------------------------------------------------------
+# Enterprise AI Employee - API image (Phase 7.1)
+#
+# Two knobs keep the image usable on a machine without GPU / model access:
+#
+#   BASE_IMAGE   base python image (default: python:3.11-slim)
+#   INSTALL_ML   1 (default) installs requirements.txt verbatim, including
+#                sentence-transformers + torch.  Set to 0 for the offline /
+#                fake-RAG stack (`EAE_RAG_BACKEND=fake`): every other runtime
+#                dependency is still installed, only the embedding model
+#                runtime is skipped.  The code imports it lazily, so a lean
+#                image is a supported deployment, not a broken one.
+#
+# The container runs as an unprivileged user, applies migrations and RBAC /
+# bucket seeding through docker/entrypoint.sh, then execs the given command.
+# ---------------------------------------------------------------------------
+ARG BASE_IMAGE=python:3.11-slim
+FROM ${BASE_IMAGE}
+
+ARG INSTALL_ML=1
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/app
+
+WORKDIR /app
+
+# Requirements first: this layer is cached until the pins change.
+COPY requirements.txt ./
+RUN if [ "${INSTALL_ML}" = "1" ]; then \
+        pip install -r requirements.txt; \
+    else \
+        grep -v -E '^[[:space:]]*sentence-transformers' requirements.txt \
+            > /tmp/requirements-lean.txt; \
+        pip install -r /tmp/requirements-lean.txt; \
+    fi
+
+# Application code + the config / migration / data assets it needs at runtime.
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY config ./config
+COPY src ./src
+COPY scripts ./scripts
+COPY data ./data
+COPY docker/entrypoint.sh /usr/local/bin/eae-entrypoint
+
+RUN chmod +x /usr/local/bin/eae-entrypoint \
+    && useradd --create-home --uid 10001 eae \
+    && mkdir -p /app/outputs /app/artifacts \
+    && chown -R eae:eae /app
+
+USER eae
+
+EXPOSE 8000
+
+# Honest health signal: the endpoint reports per-dependency status, so a 200
+# means the process is serving, not that every optional backend is healthy.
+HEALTHCHECK --interval=15s --timeout=10s --start-period=40s --retries=8 \
+    CMD python -c "import sys,urllib.request; \
+sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=8).status == 200 else 1)"
+
+ENTRYPOINT ["/usr/local/bin/eae-entrypoint"]
+CMD ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,0 +1,15 @@
+{
+  "name": "eae-e2e",
+  "private": true,
+  "version": "0.7.0",
+  "description": "Playwright end-to-end demo chain for the Phase 7 Docker stack",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

@@ -2,6 +2,7 @@
 
 - POST /api/auth/login    - username / password → opaque bearer token
 - GET  /api/auth/me       - current user projection (roles + permissions)
+- GET  /api/auth/status   - public auth mode + caller probe (Phase 7.3)
 - POST /api/auth/refresh  - rotate a valid token
 - POST /api/auth/logout   - revoke the presented token (server-enforced)
 
@@ -19,7 +20,7 @@ from fastapi import APIRouter, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
 from src.auth import service
-from src.auth.dependencies import AuthenticatedUser, bearer_token
+from src.auth.dependencies import AuthenticatedUser, CurrentUser, bearer_token
 
 logger = logging.getLogger("eae.api.auth")
 
@@ -52,6 +53,20 @@ class TokenOut(BaseModel):
 
 class LogoutOut(BaseModel):
     revoked: bool
+
+
+class AuthStatusOut(BaseModel):
+    """Capability probe for the SPA (Phase 7.3).
+
+    The workbench has no build-time knowledge of ``EAE_AUTH_MODE``; this
+    endpoint lets it choose between "open demo" and "redirect to /login"
+    without inferring the mode from a scattering of 401s.
+    """
+
+    mode: str
+    required: bool
+    authenticated: bool
+    user: UserOut | None = None
 
 
 def _ttl_minutes() -> int:
@@ -110,6 +125,25 @@ def login(payload: LoginRequest) -> TokenOut:
 def me(user: AuthenticatedUser) -> UserOut:
     """Return the authenticated caller's projection."""
     return UserOut(**user)
+
+
+@router.get("/status", response_model=AuthStatusOut)
+def auth_status(user: CurrentUser = None) -> AuthStatusOut:
+    """Public auth probe: active mode plus the current caller (if any).
+
+    Never requires a token, in any mode, so the login page can render before
+    anyone is authenticated.  It exposes no secrets: the mode is already
+    documented in ``.env.example`` and ``user`` is the caller's own identity.
+    """
+    from src.core.config_loader import get_settings
+
+    mode = get_settings().auth.mode
+    return AuthStatusOut(
+        mode=mode,
+        required=mode == "required",
+        authenticated=user is not None,
+        user=UserOut(**user) if user else None,
+    )
 
 
 @router.post("/refresh", response_model=TokenOut)

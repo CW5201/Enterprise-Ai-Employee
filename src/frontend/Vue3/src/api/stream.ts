@@ -1,4 +1,5 @@
-import { apiUrl } from './client'
+import { apiUrl, notifyUnauthorized } from './client'
+import { authHeaders } from './session'
 import type { StreamEvent } from '@/types'
 
 /**
@@ -24,7 +25,7 @@ export async function streamChat(
   try {
     resp = await fetch(apiUrl('/api/chat/stream'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ message: question }),
       signal,
     })
@@ -39,6 +40,7 @@ export async function streamChat(
   }
 
   if (!resp.ok || !resp.body) {
+    if (resp.status === 401) notifyUnauthorized()
     handlers.onError(new Error(`stream failed (${resp.status})`))
     handlers.onDone()
     return
