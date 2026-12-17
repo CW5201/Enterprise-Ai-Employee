@@ -123,9 +123,11 @@ cd e2e && npm ci && npx playwright install chromium && npx playwright test
 
 ## 9. 已知限制汇总
 
-1. 本机 Docker Hub 不可达，使用镜像前缀；MinIO 镜像本机拉取失败，
-   本地 E2E 以 `MINIO_ENABLED=false` 运行（报告回退 DB 副本），CI 正常。
-2. GitHub Actions 尚未在真实 runner 首跑；工作流已做语法/命令复核。
+1. 本机 Docker Hub 不可达，使用镜像前缀；早期本地 E2E 以 `MINIO_ENABLED=false` 运行
+   （报告回退 DB 副本）。官方 `minio/minio` 镜像已从 Docker Hub 移除，现默认
+   `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`（可用 `MINIO_IMAGE` 覆盖），CI E2E 使用真实服务。
+2. GitHub Actions 首跑已完成并修复暴露的问题（`cd03b7f`、`247cd53`）：
+   `ci` run `50060253828` 与 `e2e` run `50060253769` 均 success，记录见总报告 §6.1。
 3. `mypy` 与 `ruff format --check` 为 advisory（历史技术债，见 7.2 §9）。
 4. `redis` 已编排但未被消费。
 5. E2E 固定演示数据与 Chromium 单浏览器。
@@ -150,8 +152,9 @@ Phase 7 的四项子目标全部落地并可复现：
 
 ## 12. 后续（Phase 8）
 
-Phase 8 聚焦论文与答辩，不在本阶段扩张技术栈。建议的工程收尾（非 Phase 7 范围）：
+Phase 8 聚焦论文与答辩，不在本阶段扩张技术栈。后续工程收尾（非 Phase 7 范围）：
 
-- 在 GitHub Actions 观察首跑并修复环境差异；
 - 单独安排一次「格式化 + mypy 收敛」；
 - 如需水平扩展，再引入 `redis` 作为 worker 队列并拆分工作流执行。
+
+GitHub Actions 首跑与修复已在 Phase 7 内完成（见 §9、总报告 §6.1）。

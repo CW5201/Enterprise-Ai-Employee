@@ -133,18 +133,23 @@ curl -fsS http://127.0.0.1:18000/health
 
 ## 10. 已知限制
 
-1. **本阶段未在 GitHub 真实 runner 上执行**：当前环境无法确认远端 Actions 可用性，
-   工作流文件只做了语法/路径/命令复核。首次推送后需要在 Actions 页面确认首跑。
+1. **首跑已在 GitHub 真实 runner 完成并修复**（提交 `cd03b7f`、`247cd53`）：
+   干净 checkout 缺 `data/runtime/wwi.duckdb` 导致采集期 / 执行器 / stream evidence
+   相关单测失败，已改为缺失即 skip 或用 `tmp_path` 自建 DuckDB；失败时通过
+   `::error::` annotation 输出日志尾部；lean 安装过滤了 `requirements-dev.txt` 的
+   `-r requirements.txt`。首跑暴露的 E2E MinIO 镜像下线问题见 Phase 7.3 §11。
+   最终 `ci` run `50060253828` 四 job 全绿。
 2. `mypy` 与 `ruff format` 非阻断（技术债，见 §9）。
 3. `postgres` job 依赖 GitHub 托管服务的端口 5432；本地用 55432 端口映射，命令一致但端口不同。
 4. `docker` job 的 `/health` 只验证进程可服务；`status=degraded`（offline LLM / 无 embedding）是预期值。
 
 ## 11. 验证记录
 
-| 项 | 本地结果 |
+| 项 | 本地结果 / GitHub Actions |
 |---|---|
 | `ruff check src tests alembic scripts` | All checks passed |
-| `pytest tests/unit -q` | 1167 passed |
+| `pytest tests/unit -q` | 本地 1167 passed；干净 checkout Linux 容器 1159 passed / 1 skipped |
+| GitHub Actions `ci`（run `50060253828`） | **success**：python / postgres / frontend / docker |
 | 9 个真实 PG 集成文件 | 87 passed（约 56s） |
 | `alembic check` | No new upgrade operations detected |
 | `npm run type-check` | 通过 |
@@ -160,7 +165,5 @@ curl -fsS http://127.0.0.1:18000/health
 - [x] 真实 PostgreSQL 集成 + `alembic check`；
 - [x] 镜像构建与健康冒烟；
 - [x] 触发、并发、最小权限；
-- [x] 质量门禁取舍有书面理由。
-
-待办：推送后在 GitHub Actions 观察首跑；若 runner 环境与本地差异导致失败，
-按日志修正（预计是镜像拉取或端口差异）。
+- [x] 质量门禁取舍有书面理由；
+- [x] GitHub Actions 首跑（run `50060253828`）四 job 全绿；首跑修复已记录在 §10。

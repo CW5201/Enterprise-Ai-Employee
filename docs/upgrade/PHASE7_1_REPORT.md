@@ -144,13 +144,18 @@ Compose 校验：
 
 Compose 通过 `EAE_REGISTRY` 统一加前缀，模板默认留空（GitHub Actions 直连 Docker Hub 正常）。
 
-**MinIO 镜像在本机所有尝试的镜像源上均拉取失败**（404 / 403 / 429），因此本机全栈验收
+**MinIO 镜像在本机所有尝试的镜像源上均拉取失败**（404 / 403 / 429），因此本地全栈验收
 使用 `MINIO_ENABLED=false` 的临时 override 完成；报告正文由 PostgreSQL 中保存的副本提供
-（`src/api/routes/reports.py` 的 `_markdown` 回退逻辑），功能闭环不受影响。CI 上 MinIO 正常。
+（`src/api/routes/reports.py` 的 `_markdown` 回退逻辑），功能闭环不受影响。
+
+后续 GitHub Actions 首跑又发现官方 `minio/minio` 的发布标签已从 Docker Hub 移除，
+Compose 默认镜像已切换为社区维护的 `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`
+（同源 MinIO 服务端，`MINIO_IMAGE` 可覆盖）；本机经镜像源拉取后验证健康端点与
+minio 客户端对象读写通过，CI E2E 使用真实服务。
 
 ## 10. 已知限制
 
-1. 本机 Docker Hub 不可达，只能使用镜像前缀；MinIO 镜像本机无法获取（见 §9）。
+1. 本机 Docker Hub 不可达，只能使用镜像前缀（MinIO 改由 `pgsty/minio` 镜像源获取并已验证，见 §9）。
 2. `redis` 服务已编排但应用尚未消费（工作流/评测仍在进程内）。
 3. 默认 `EAE_AUTH_MODE=off` 是为保持旧行为；需要登录时显式切换 `required` 并配置账号。
 4. 前端产物单 chunk 约 2.26 MB（gzip 742 KB），Vite 给出 chunk 体积告警；未在本阶段做代码分割。

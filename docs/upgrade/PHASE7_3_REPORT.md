@@ -136,8 +136,9 @@ Phase 7.3 分三部分：
 | 前端单元测试 | 12 文件 / 65 测试通过 |
 | 前端 type-check | 通过 |
 | 前端 build | 通过 |
-| Playwright 七步链路 | **1 passed（10.6s）** |
+| Playwright 七步链路 | **1 passed（本地 10.6s；GitHub Actions 10s）** |
 | 真实 PostgreSQL 集成 | 87 passed |
+| GitHub Actions `e2e`（run `50060253769`） | **success**：栈构建启动 90s、健康等待 6s、Playwright 10s |
 
 E2E 运行方式：
 
@@ -151,8 +152,11 @@ cd e2e && npm ci && npx playwright install chromium && npx playwright test
 
 ## 11. 已知限制
 
-1. 本机 Docker Hub 不可达，MinIO 镜像无法拉取；本地 E2E 用 `MINIO_ENABLED=false`
-   的临时 override 运行，报告正文回退到 PostgreSQL 副本。CI 上 MinIO 正常。
+1. 本机 Docker Hub 不可达，早期本地 E2E 用 `MINIO_ENABLED=false` 的临时 override 运行，
+   报告正文回退到 PostgreSQL 副本。首跑发现官方 `minio/minio` 镜像已从 Docker Hub 移除，
+   默认镜像改为社区维护的 `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`（同源 MinIO 服务端，
+   模板支持 `MINIO_IMAGE` 覆盖）；本机经镜像源拉取并验证健康端点与 minio 客户端对象读写
+   通过，CI E2E 使用真实服务并 healthy。
 2. E2E 使用固定演示数据（`weekly_report_flow`、`ops@example.com`、两个演示账号）；
    修改种子或工作流定义时需要同步更新 spec。
 3. 任务步骤使用知识类问题 + fake RAG，避免依赖 DuckDB 大文件；周报步骤使用小型夹具。
@@ -167,6 +171,7 @@ cd e2e && npm ci && npx playwright install chromium && npx playwright test
 - [x] 双账号种子与四眼审批；
 - [x] Playwright 七步验收；
 - [x] 修复 E2E 发现的三个真实缺陷；
-- [x] 本地真实栈跑通并留下可复现命令。
+- [x] 本地真实栈跑通并留下可复现命令；
+- [x] GitHub Actions `e2e` 真实 runner 首跑通过（run `50060253769`）。
 
 Phase 7.4 负责把这些结果写入 README / ARCHITECTURE 与总报告。
