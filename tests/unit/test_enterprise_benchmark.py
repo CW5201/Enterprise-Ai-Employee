@@ -16,10 +16,24 @@ import json
 from pathlib import Path
 
 import pytest
-from scripts import build_enterprise_tasks as bet
-from scripts import validate_enterprise_tasks as vet
 
-_DATASET = Path(__file__).resolve().parent.parent.parent / "data" / "eval" / "enterprise_tasks.jsonl"
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_DATASET = _PROJECT_ROOT / "data" / "eval" / "enterprise_tasks.jsonl"
+_RUNTIME_DB = _PROJECT_ROOT / "data" / "runtime" / "wwi.duckdb"
+
+# ``scripts.build_enterprise_tasks`` probes the live WWI DuckDB at import time
+# and every test here re-derives GT against it.  The 32 MB database is a local
+# artefact (gitignored), so a clean checkout — CI or a fresh clone — must skip
+# the module instead of dying with a collection error.  Same guard as the
+# integration suites in tests/integration/test_sql_e2e.py.
+if not _RUNTIME_DB.exists():
+    pytest.skip(
+        "data/runtime/wwi.duckdb is missing; run scripts/import_wwi.py first",
+        allow_module_level=True,
+    )
+
+from scripts import build_enterprise_tasks as bet  # noqa: E402
+from scripts import validate_enterprise_tasks as vet  # noqa: E402
 
 
 @pytest.mark.unit

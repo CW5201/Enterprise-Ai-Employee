@@ -61,7 +61,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           grep -v -E '^[[:space:]]*sentence-transformers' requirements.txt > /tmp/requirements-ci.txt
-          pip install -r /tmp/requirements-ci.txt -r requirements-dev.txt
+          # requirements-dev.txt starts with ``-r requirements.txt``; strip it so
+          # the filtered runtime list above is the single source of truth.
+          grep -v -E '^[[:space:]]*-r[[:space:]]+requirements\.txt' requirements-dev.txt > /tmp/requirements-dev-ci.txt
+          pip install -r /tmp/requirements-ci.txt -r /tmp/requirements-dev-ci.txt
 
       - name: Ruff (lint, blocking)
         run: ruff check src tests alembic scripts
@@ -73,7 +76,15 @@ jobs:
         run: mypy || true
 
       - name: Unit tests
-        run: python -m pytest tests/unit -q
+        run: |
+          set +e
+          python -m pytest tests/unit -q > /tmp/pytest.log 2>&1
+          code=$?
+          cat /tmp/pytest.log
+          if [ "$code" -ne 0 ]; then
+            python .github/scripts/annotate.py "pytest exit $code" /tmp/pytest.log 80
+          fi
+          exit "$code"
 
   postgres:
     name: integration (real PostgreSQL)
@@ -117,7 +128,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           grep -v -E '^[[:space:]]*sentence-transformers' requirements.txt > /tmp/requirements-ci.txt
-          pip install -r /tmp/requirements-ci.txt -r requirements-dev.txt
+          # requirements-dev.txt starts with ``-r requirements.txt``; strip it so
+          # the filtered runtime list above is the single source of truth.
+          grep -v -E '^[[:space:]]*-r[[:space:]]+requirements\.txt' requirements-dev.txt > /tmp/requirements-dev-ci.txt
+          pip install -r /tmp/requirements-ci.txt -r /tmp/requirements-dev-ci.txt
 
       - name: Integration tests
         run: |

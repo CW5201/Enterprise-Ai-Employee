@@ -24,7 +24,9 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterator
+from pathlib import Path
 
+import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
@@ -282,8 +284,23 @@ def _employee() -> object:
 
 
 @pytest.mark.unit
-def test_answer_node_receives_the_executed_tool_output() -> None:
+def test_answer_node_receives_the_executed_tool_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The executor must surface tool output via the channels the answer node reads."""
+    # This regression only needs a successful SQL step.  The default database
+    # (data/runtime/wwi.duckdb) is a gitignored local artefact, so point
+    # default_database_path() at a throw-away DuckDB to keep a clean checkout
+    # (CI) exercising the same pipeline instead of failing to open the file.
+    runtime_dir = tmp_path / "data" / "runtime"
+    runtime_dir.mkdir(parents=True)
+    conn = duckdb.connect(str(runtime_dir / "wwi.duckdb"))
+    conn.execute("CREATE TABLE Sales_Orders (OrderID INTEGER, CustomerID INTEGER)")
+    conn.close()
+    import src.core.sql_executor as sql_executor
+
+    monkeypatch.setattr(sql_executor, "_PROJECT_ROOT", tmp_path)
+
     emp = _employee()
 
     sql_run = emp.run(_STATE_QUESTION)

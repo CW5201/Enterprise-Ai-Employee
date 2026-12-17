@@ -16,11 +16,40 @@ Covers the guard bypass and the executor defects found in audit:
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
+import duckdb
 import pytest
 
 from src.core.exceptions import SQLExecutionError, SQLGuardError
 from src.core.sql_executor import SQLExecutor, guard_sql
+
+
+@pytest.fixture
+def sample_db(tmp_path: Path) -> Path:
+    """A self-contained DuckDB file for executor tests.
+
+    The tests below used the default ``data/runtime/wwi.duckdb``, which is a
+    gitignored local artefact; on a clean checkout (CI) the executor refused
+    to open it and these robustness checks failed.  A throw-away database
+    exercises the same code paths without depending on the import scripts.
+    """
+    path = tmp_path / "sample.duckdb"
+    conn = duckdb.connect(str(path))
+    try:
+        conn.execute(
+            "CREATE TABLE Sales_Orders ("
+            "OrderID INTEGER, CustomerID INTEGER, OrderDate TIMESTAMP)"
+        )
+        conn.execute(
+            "INSERT INTO Sales_Orders "
+            "SELECT range, range % 10, "
+            "TIMESTAMP '2024-01-01' + INTERVAL 1 DAY * range "
+            "FROM range(4000)"
+        )
+    finally:
+        conn.close()
+    return path
 
 
 @pytest.mark.unit
@@ -116,17 +145,17 @@ class TestExecutorRobustness:
         with pytest.raises(SQLExecutionError):
             ex.connect()
 
-    def test_execute_reports_the_statement_it_failed_on(self) -> None:
-        ex = SQLExecutor()
+    def test_execute_reports_the_statement_it_failed_on(self, sample_db: Path) -> None:
+        ex = SQLExecutor(db_path=sample_db)
         with pytest.raises(SQLExecutionError) as e:
             ex.execute("SELECT * FROM definitely_not_a_table")
         assert "sql" in e.value.details
         assert "definitely_not_a_table" in e.value.details["sql"]
 
-    def test_timeout_is_real_not_a_blocking_shutdown(self) -> None:
+    def test_timeout_is_real_not_a_blocking_shutdown(self, sample_db: Path) -> None:
         """The ThreadPoolExecutor variant blocked ~11s past a 1s timeout
         because ``with`` calls ``shutdown(wait=True)``."""
-        ex = SQLExecutor(timeout_seconds=2)
+        ex = SQLExecutor(db_path=sample_db, timeout_seconds=2)
         ex.connect()
         try:
             start = time.perf_counter()
@@ -141,11 +170,13 @@ class TestExecutorRobustness:
         finally:
             ex.close()
 
-    def test_concurrent_execute_serializes_on_one_connection(self) -> None:
+    def test_concurrent_execute_serializes_on_one_connection(
+        self, sample_db: Path,
+    ) -> None:
         """One DuckDB connection is not safe from several worker threads."""
         import threading
 
-        ex = SQLExecutor()
+        ex = SQLExecutor(db_path=sample_db)
         errors: list[BaseException] = []
 
         def _worker() -> None:

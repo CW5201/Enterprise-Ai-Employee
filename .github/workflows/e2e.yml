@@ -85,28 +85,48 @@ jobs:
 
       - name: Build and start the stack
         run: |
+          set +e
+          docker compose version
           docker compose --env-file .env.e2e \
             -f docker/docker-compose.yml -f docker/docker-compose.e2e.yml \
-            up -d --build
+            up -d --build > /tmp/compose-up.log 2>&1
+          code=$?
+          cat /tmp/compose-up.log
+          if [ "$code" -ne 0 ]; then
+            python .github/scripts/annotate.py "compose up exit $code" /tmp/compose-up.log 100
+          fi
+          exit "$code"
 
       - name: Wait for the stack to be healthy
         run: |
           for i in $(seq 1 90); do
-            if curl -fsS http://localhost:5173/health > /tmp/health.json; then
+            if curl -fsS http://localhost:5173/health > /tmp/health.json 2>/dev/null; then
               echo "stack is up:"; cat /tmp/health.json; exit 0
             fi
             sleep 2
           done
-          echo "stack did not become healthy"
-          docker compose --env-file .env.e2e \
-            -f docker/docker-compose.yml -f docker/docker-compose.e2e.yml ps
-          docker compose --env-file .env.e2e \
-            -f docker/docker-compose.yml -f docker/docker-compose.e2e.yml logs --tail=200
+          {
+            echo "stack did not become healthy"
+            docker compose --env-file .env.e2e \
+              -f docker/docker-compose.yml -f docker/docker-compose.e2e.yml ps
+            docker compose --env-file .env.e2e \
+              -f docker/docker-compose.yml -f docker/docker-compose.e2e.yml logs --tail=150
+          } > /tmp/health-fail.log 2>&1
+          cat /tmp/health-fail.log
+          python .github/scripts/annotate.py "stack not healthy" /tmp/health-fail.log 100
           exit 1
 
       - name: Run the demo chain
         working-directory: e2e
-        run: npx playwright test
+        run: |
+          set +e
+          npx playwright test > /tmp/playwright.log 2>&1
+          code=$?
+          cat /tmp/playwright.log
+          if [ "$code" -ne 0 ]; then
+            python ../.github/scripts/annotate.py "playwright exit $code" /tmp/playwright.log 150
+          fi
+          exit "$code"
 
       - name: Upload Playwright report
         if: failure()
