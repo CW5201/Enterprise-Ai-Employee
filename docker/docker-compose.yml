@@ -96,7 +96,11 @@ services:
       retries: 20
 
   minio:
-    image: ${EAE_REGISTRY:-}${MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
+    # Docker Hub removed the official minio/minio tags (pull access denied);
+    # pgsty/minio is a maintained community build of the same server with the
+    # identical entrypoint, MINIO_ROOT_* env, /minio/health/live and console.
+    # Override MINIO_IMAGE to pin a different S3-compatible image.
+    image: ${EAE_REGISTRY:-}${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
     container_name: eae-minio
     restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]
